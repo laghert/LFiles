@@ -1,0 +1,629 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>dev.crystalde.LFiles</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>LFiles</name>
+  <summary>File manager in the style of GNOME Files, with built-in tools</summary>
+  <summary xml:lang="fr">Gestionnaire de fichiers dans le style de Fichiers de GNOME, outils intégrés</summary>
+  <summary xml:lang="de">Dateiverwaltung im Stil von GNOME Dateien, mit eingebauten Werkzeugen</summary>
+  <developer id="io.github.odysseus">
+    <name>Tof</name>
+  </developer>
+  <description>
+    <p>
+      Odysseus looks and behaves like GNOME Files (Nautilus) and follows the desktop theme. It
+      integrates the features of popular Nautilus extensions, each of which can be switched off
+      without restarting.
+    </p>
+    <p xml:lang="fr">
+      Odysseus ressemble à Fichiers de GNOME (Nautilus), se comporte comme lui et suit le thème du
+      bureau. Il intègre les fonctionnalités d'extensions Nautilus, chacune désactivable sans
+      redémarrer.
+    </p>
+    <p xml:lang="de">
+      Odysseus sieht aus wie GNOME Dateien (Nautilus), verhält sich wie dieses und folgt dem Thema der
+      Arbeitsumgebung. Es enthält die Funktionen von Nautilus-Erweiterungen, die sich jeweils ohne
+      Neustart abschalten lassen.
+    </p>
+    <ul>
+      <li>Dual panel, column view, preview panel and tabs</li>
+      <li>Archives with the 7-Zip engine: browse, extract, compress, split</li>
+      <li>PDF tools: compress, merge, watermark, pages</li>
+      <li>Video to audio, playlists, image annotation, checksums, search in file contents</li>
+      <li>Safe file operations: originals are removed only once copies are on disk</li>
+    </ul>
+    <ul xml:lang="fr">
+      <li>Double panneau, vue en colonnes, panneau d'aperçu et onglets</li>
+      <li>Archives avec le moteur de 7-Zip : parcourir, extraire, compresser, découper</li>
+      <li>Outils PDF : compresser, fusionner, filigrane, pages</li>
+      <li>Vidéo vers audio, listes de lecture, annotation d'images, sommes de contrôle, recherche dans le contenu</li>
+      <li>Opérations sûres : un original n'est supprimé qu'une fois sa copie sur le disque</li>
+    </ul>
+    <ul xml:lang="de">
+      <li>Zwei Fenster, Spaltenansicht, Vorschaubereich und Reiter</li>
+      <li>Archive mit der 7-Zip-Engine: durchsuchen, entpacken, erstellen, aufteilen</li>
+      <li>PDF-Werkzeuge: komprimieren, zusammenführen, Wasserzeichen, Seiten</li>
+      <li>Video zu Audio, Wiedergabelisten, Bild bearbeiten, Prüfsummen, Suche in Dateiinhalten</li>
+      <li>Sichere Dateivorgänge: Originale werden erst gelöscht, wenn die Kopien auf dem Datenträger sind</li>
+    </ul>
+  </description>
+  <url type="homepage">https://github.com/ToFpon/Odysseus</url>
+  <url type="bugtracker">https://github.com/ToFpon/Odysseus/issues</url>
+  <launchable type="desktop-id">io.github.odysseus.Odysseus.desktop</launchable>
+  <categories>
+    <category>Utility</category>
+    <category>FileManager</category>
+  </categories>
+  <keywords>
+    <keyword>folder</keyword>
+    <keyword>file manager</keyword>
+    <keyword>nautilus</keyword>
+    <keyword>dual panel</keyword>
+  </keywords>
+  <provides>
+    <binary>odysseus</binary>
+    <mediatype>inode/directory</mediatype>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="2.1.0" date="2026-11-27">
+      <description>
+        <p>A full audit, about forty fixes. The most important:</p>
+        <ul>
+          <li>Archives: adding two files with the same name into an archive folder no longer overwrites one of your originals; two additions in a row are both kept; links are stored as links</li>
+          <li>Dragging photos from a phone to a NAS copies them instead of moving them</li>
+          <li>Search and replace: a file name containing a line break can no longer make another file change; names that are not UTF-8 work; files ignored by git are searched too</li>
+          <li>Changing the permissions of a folder and its contents never follows a symbolic link, even one swapped in during the change</li>
+          <li>Open as administrator: names containing #, ? or % open the right file</li>
+          <li>Ctrl+Q with an operation running asks once before closing anything; search results follow deletions and renames</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.10" date="2026-11-27">
+      <description>
+        <ul>
+          <li>NAS: dragging files from another window into a share opened from the sidebar (smb://) works again</li>
+          <li>Network shares: files copied, moved or deleted by Odysseus show up at once, in every window, without pressing F5</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.9" date="2026-11-27">
+      <description>
+        <ul>
+          <li>Annotate an image: Ctrl+Z also works while the cursor is in the thickness field; closing the window is safer</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.8" date="2026-11-26">
+      <description>
+        <ul>
+          <li>Grid view: deleting a photo you just clicked no longer scrolls back to the top of a large folder; the view keeps its place and the focus moves to the next photo</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.7" date="2026-11-23">
+      <description>
+        <p>Audit of hidden defects: five areas checked, every defect reproduced and fixed.</p>
+        <ul>
+          <li>“Replace” now moves the replaced item to the trash, and undo puts it back (it used to be deleted for good, leaving the destination empty after an undo)</li>
+          <li>Search, Trash, Starred: after sorting or at the end of a search, only the chosen item stays selected, not every file with the same name</li>
+          <li>Undo after an operation stopped halfway, undoing a trash operation, and the “Undo” button of notifications now act on the right items</li>
+          <li>Package installer: a package whose path contains “:” (network share, phone) is really installed instead of reporting a false success</li>
+          <li>Folder item counts no longer stay empty, large copies into the shown folder no longer reload it, and modified files keep the sort order</li>
+          <li>Content search can no longer hang forever, and “Stop” works at once</li>
+          <li>Settings: a folder with a non-UTF-8 name no longer prevents saving them; an operation in progress keeps Odysseus running</li>
+          <li>Names with “%” in PDF and image tools, BLAKE2 checksum files, audio extraction from files with non-UTF-8 names, playlists with “#” names</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.6" date="2026-11-20">
+      <description>
+        <ul>
+          <li>The Rename and New Folder dialogs now grow with the name, so long file names are readable in full, as in Nautilus</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.5" date="2026-11-17">
+      <description>
+        <ul>
+          <li>Phones and cameras (MTP, PTP, iPhone): the window no longer freezes when opening a folder with many photos, such as DCIM; folder sizes are not counted on these devices, and the view is refreshed after each operation</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.4" date="2026-11-17">
+      <description>
+        <ul>
+          <li>Fixed a leftover image of the “Merge?” or “Replace?” question that could stay over the file list with a transparent theme</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.3" date="2026-11-16">
+      <description>
+        <ul>
+          <li>Double-clicking a program (binary executable or AppImage) starts it, like in Nautilus; executable scripts still open in the text editor, and “Run as a Program” runs them</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.2" date="2026-11-15">
+      <description>
+        <ul>
+          <li>A window closed while maximized now reopens maximized; “Restore” still gives back its previous size</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.1" date="2026-11-15">
+      <description>
+        <ul>
+          <li>Google Drive / OneDrive: copying a folder shows real progress (files and bytes, “name (12 / 70)”) instead of staying at 0 % until the end, and is a little faster</li>
+          <li>The “copied” / “cut” mark next to the name now also appears on Google Drive and OneDrive items</li>
+        </ul>
+      </description>
+    </release>
+    <release version="2.0.0" date="2026-11-14">
+      <description>
+        <p>A major release: audio tags, photo metadata, richer Properties, and a full audit.</p>
+        <ul>
+          <li>Audio tag editor (right-click on music → Edit Tags…): title, artist, album, year, genre, track and disc numbers, cover art; several files at once (album), numbering in name order, titles and track numbers filled in from file names; MP3, FLAC, Ogg, Opus, M4A, WAV, AIFF; Ctrl+Z restores the original files exactly</li>
+          <li>Photo metadata (right-click → Photo Metadata…): see what a photo reveals (location, camera, serial number, date), remove the location or everything, set author, copyright and description, shift the time; the image itself is never re-encoded, and the result is checked after writing</li>
+          <li>Properties: “Image Properties” and “Audio / Video Properties” pages like Nautilus (dimensions, camera, exposure, codecs, bitrate, duration, tags…)</li>
+          <li>“Always use for this file type”: the choice now also wins over older entries for the same type under another name (.m4a files kept opening in the previous application)</li>
+          <li>Google Drive / OneDrive: copy and paste to a local folder keeps the real names (cut and paste used to leave only identifier-named copies)</li>
+          <li>Network shares: fewer freezes when a folder changes or the server stops answering; paste and drop work in shares opened by their smb:// address</li>
+          <li>Audit before release: many fixes in the new features and robustness against damaged files</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.6" date="2026-11-14">
+      <description>
+        <ul>
+          <li>Email: attachments now also reach Betterbird and Thunderbird installed as a Flatpak (the new message opened empty); files go through the Flatpak document portal</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.5" date="2026-11-13">
+      <description>
+        <ul>
+          <li>Diagnostics: if the window freezes, running “pkill -USR1 -x odysseus” in another terminal prints where each Odysseus thread is stuck, without closing it (start Odysseus from a terminal to see it)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.4" date="2026-11-12">
+      <description>
+        <ul>
+          <li>Network shares (NAS over smb, sftp, ftp…): folders open in a few seconds instead of a minute or more on a slow connection, and the window no longer freezes; they are read in one go, like Nautilus, instead of one network exchange per file</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.3" date="2026-11-12">
+      <description>
+        <ul>
+          <li>Email: attachments now reach Thunderbird installed as a snap or a Flatpak (the new message opened empty)</li>
+          <li>Double-clicking a file on a network share (smb://) opens it with the default application, like in a local folder</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.2" date="2026-11-11">
+      <description>
+        <ul>
+          <li>Google Drive and OneDrive (GNOME online accounts): real names (“My Drive”, “Shared with me”) instead of identifiers, and folders open (they kept loading forever); copy, drag, rename and delete go through GIO, like Nautilus</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.1" date="2026-11-09">
+      <description>
+        <ul>
+          <li>No more “ghost” of the “Merge” / “Replace” question left over the file list at the end of a copy (seen with transparent themes on X11)</li>
+          <li>The conflict question names the folder instead of its full path, like Nautilus</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.0" date="2026-11-08">
+      <description>
+        <ul>
+          <li>New playlists: right-click tracks or music folders → Playlist → create an .m3u (natural order, relative paths, titles and durations), then add tracks from other folders or from search results to build a medley</li>
+          <li>Adding to a playlist keeps its existing lines and skips tracks already in it; playlists are never overwritten</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.9" date="2026-11-08">
+      <description>
+        <ul>
+          <li>Preferences: the “Open Odysseus on” choice no longer leaves a blank space before its arrow</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.8" date="2026-11-07">
+      <description>
+        <ul>
+          <li>Copies to a USB key, an external disk or a network share follow the real speed of the device: no more progress bar stuck at 96 %, Cancel works at once, and “done” means the data is really on the device</li>
+          <li>Copies to a phone (including in recovery mode), a camera or an iPhone are sent directly like Nautilus does: no more “Input/output error” at the end, and faster</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.7" date="2026-11-07">
+      <description>
+        <ul>
+          <li>A tab dragged to another window now follows it: tab title, path bar and new tabs belong to the window that received it</li>
+          <li>Deleting items inside a tar archive made with “.” really deletes them; any item 7-Zip leaves behind is now reported instead of a silent success</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.6" date="2026-11-07">
+      <description>
+        <ul>
+          <li>New “Open Odysseus on” setting (Preferences, General): home folder as in Nautilus, the last location (both panels and the active one in dual-panel mode), or a chosen folder — used when Odysseus is opened without a given folder, from the dock or the applications menu</li>
+          <li>A last location that is gone (unplugged key, deleted folder, unmounted or silent share) falls back to the home folder, without waiting or mounting anything at startup</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.5" date="2026-11-07">
+      <description>
+        <ul>
+          <li>Ejecting a network share that stopped answering works right away: no more waiting for the network timeout before anything happens, and a share that no longer answers is unmounted without asking again and again</li>
+          <li>The “Volume is busy” question shown while unmounting uses Odysseus’ own dialog, with full button labels that follow the theme</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.4" date="2026-11-07">
+      <description>
+        <ul>
+          <li>A network share that stops answering (NAS switched off, Wi-Fi lost) no longer freezes the window: free space, sidebar, bookmarks, clicks and folder checks never wait for it, and its folders show an error instead</li>
+          <li>Local folders stay fast while a share is stuck: network reads and background work (thumbnails, folder colours, item counts) no longer hold up the local disks</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.3" date="2026-11-07">
+      <description>
+        <ul>
+          <li>Copies: a file still being written (an active log, a browser profile) or a system file from /proc is copied again instead of being refused as an incomplete copy</li>
+          <li>A folder seen through two paths (bind mount): moving it into its own subfolder or merging it onto itself is refused cleanly instead of copying endlessly or deleting it</li>
+          <li>Closed windows no longer come back to life when an operation started from them finishes; Properties left open after their window was closed use another open window</li>
+          <li>Ctrl+1 / 2 / 3 / 0 are recognised by the physical key: they work on AZERTY keyboards without side effects on other layouts</li>
+          <li>Archive window and column chooser titles show “&amp;” correctly; small fixes for tar archives made with “.” and for dragging out of archives</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.2" date="2026-11-07">
+      <description>
+        <ul>
+          <li>Visible columns: Nautilus's column chooser (switches, drag to reorder, Move Up / Down) with “Apply to Current Folder Only”, stored in the same folder metadata as Nautilus; column order is kept, also when a header is dragged</li>
+          <li>Removing a USB drive: a desktop notification like Nautilus (“Writing data… Don't unplug until finished”, then “can be safely unplugged”) instead of an easily missed message in the window</li>
+          <li>English and German: mounting a drive no longer shows “Move up” / “Nach oben”</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.1" date="2026-11-06">
+      <description>
+        <ul>
+          <li>AZERTY keyboards: Ctrl+1 / 2 / 3 switch between list, grid and column views, Ctrl+0 resets the zoom (the number row gives “&amp; é " à” without Shift, and nothing happened)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.0" date="2026-11-06">
+      <description>
+        <p>Robustness release: a review of the corner cases, every fix covered by a test.</p>
+        <ul>
+          <li>Copies and moves: a nearly full drive can no longer leave a truncated file whose original is then deleted; safer Replace on FAT/NTFS keys, Undo of a partly failed move, simultaneous copies of folders with the same name</li>
+          <li>Archives: “Delete originals” never removes files that are not in the archive (exclusions, Freshen, archive saved inside the folder); an archive containing a file of its own name is no longer overwritten; names are matched exactly; symbolic links are stored as links; all volumes of split RAR/ZIP archives are removed; temporary files are cleaned up</li>
+          <li>Startup no longer fails on a damaged bookmarks or settings file; “Remove from bookmarks” no longer adds a duplicate for folders with parentheses or “&amp;”</li>
+          <li>File names with “&amp;”, “&lt;” or invalid UTF-8 are displayed everywhere (trash, properties, notifications, archive window)</li>
+          <li>Column view: going back to the list shows the folder opened in the columns</li>
+          <li>Closed windows and tabs no longer keep working in the background</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.9" date="2026-11-04">
+      <description>
+        <ul>
+          <li>Desktop: “Properties” now opens only the Properties window, like Nautilus, instead of also bringing up the Odysseus main window</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.8" date="2026-11-03">
+      <description>
+        <ul>
+          <li>This PC: a new “Folders in This PC” switch (Preferences → Sidebar) hides the folders, leaving only drives and network</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.7" date="2026-11-03">
+      <description>
+        <ul>
+          <li>Favorites: the star no longer makes list rows taller with themes that have tall buttons</li>
+          <li>Default file manager: “Show in folder” is brought back in line with the switch at startup (after restoring an old settings file)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.6" date="2026-11-02">
+      <description>
+        <ul>
+          <li>Preferences: a single “Default file manager” switch sets Odysseus as the default for folders (like xdg-mime) and for “Show in folder”; off, Nautilus takes over again</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.5" date="2026-11-02">
+      <description>
+        <ul>
+          <li>Ejecting a USB key or a removable disk whose trash is not empty asks, like Nautilus, whether to empty it first</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.4" date="2026-11-02">
+      <description>
+        <ul>
+          <li>Sidebar: number of items next to Trash, full or empty trash icon</li>
+          <li>The dock's Trash opens Odysseus on every click (it stopped responding after the first one)</li>
+          <li>When GVfs loses the trash of other disks, it is restarted so the dock sees them again</li>
+          <li>README: how to make Odysseus the default file manager</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.3" date="2026-11-02">
+      <description>
+        <ul>
+          <li>Trash like in Nautilus: “Trashed On” column, newest first</li>
+          <li>Trash: the “Original Location” column, which stayed empty, now shows where each item came from</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.2" date="2026-11-01">
+      <description>
+        <ul>
+          <li>Properties: the window no longer blocks the main window, so the properties of several items can be opened side by side (to compare an archive with the original, for instance)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.1" date="2026-11-01">
+      <description>
+        <ul>
+          <li>About window reorganized</li>
+          <li>Website: the .deb install command stays on one line</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.0" date="2026-11-01">
+      <description>
+        <ul>
+          <li>Starred files like in Nautilus, shared with it in both directions: star at the end of each row, right-click “Star” / “Unstar”, “Starred” in the sidebar (off by default: turn it on in Preferences → Features)</li>
+          <li>Stars follow renamed and moved items</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.6.3" date="2026-11-01">
+      <description>
+        <ul>
+          <li>RAR archives: when 7-Zip lacks the RAR decoder, a clear message gives the package to install (7zip-rar) instead of “Unsupported Method”</li>
+          <li>Preferences → Components: new “RAR” line; 7zip-rar is now recommended by the package</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.6.2" date="2026-11-01">
+      <description>
+        <ul>
+          <li>Fixed: with some languages (German…), a folder containing certain characters in a file name could not be opened (“'utf-8' codec can't decode byte”)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.6.1" date="2026-10-31">
+      <description>
+        <ul>
+          <li>Network sharing: Samba is detected by its server, not only by the “net” command</li>
+          <li>Preferences: features whose required program is missing are greyed out</li>
+          <li>install.sh: --help, and an unknown option no longer installs</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.6.0" date="2026-10-31">
+      <description>
+        <ul>
+          <li>Network sharing of a folder (Samba), like nautilus-share: right-click a folder, Sharing Options</li>
+          <li>Shared folders get an emblem</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.5" date="2026-10-31">
+      <description>
+        <ul>
+          <li>Broken links are shown as “Link (broken)”, like in Nautilus, and offer to move them to the Trash</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.4" date="2026-10-31">
+      <description>
+        <ul>
+          <li>Search like Nautilus: every word typed must be in the name, in any order</li>
+          <li>“Subfolders” is now a checkbox in the search bar</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.3" date="2026-10-30">
+      <description>
+        <ul>
+          <li>Now also available for Ubuntu 26.04 LTS</li>
+          <li>Works under X11 and Wayland</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.2" date="2026-10-30">
+      <description>
+        <ul>
+          <li>Archive window: create a folder in the right-hand panel (button, Ctrl+Shift+N, right-click)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.1" date="2026-10-30">
+      <description>
+        <ul>
+          <li>Archive window like the Archive Browser extension: archive tree on the left, a folder on the right</li>
+          <li>Extract everything or the selection into the folder shown on the right</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.5.0" date="2026-10-30">
+      <description>
+        <ul>
+          <li>Double-clicking an archive opens it in its own window: drag anything out of it to any folder</li>
+          <li>Dragging out of an archive is instant: the selection is extracted in the background</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.4.1" date="2026-10-29">
+      <description>
+        <ul>
+          <li>About window: special thanks to Ponce De Leon, Forpli and the Zorin forum users</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.4.0" date="2026-10-29">
+      <description>
+        <ul>
+          <li>Each folder keeps its own sort order, shared with Nautilus</li>
+          <li>Sort submenu in the background context menu</li>
+          <li>Default sort order in Preferences</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.6" date="2026-10-28">
+      <description>
+        <ul>
+          <li>Properties window sized to its content, no scrolling needed</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.5" date="2026-10-27">
+      <description>
+        <ul>
+          <li>Quick preview: the arrow keys now switch files in GNOME Sushi</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.4" date="2026-10-27">
+      <description>
+        <ul>
+          <li>.deb installer: no more alarming debconf messages, cleaner output</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.3" date="2026-10-27">
+      <description>
+        <ul>
+          <li>Quick preview: the preview follows the selection with the arrow keys, even when the keyboard stays in the file list</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.2" date="2026-10-27">
+      <description>
+        <ul>
+          <li>Properties laid out as in GNOME Files: size under the name, permissions on their own page, "Change Permissions for Enclosed Files…"</li>
+          <li>Custom folder icon from the Properties window, as in GNOME Files</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.1" date="2026-10-27">
+      <description>
+        <ul>
+          <li>Right-clicking in an empty folder opens the context menu (Paste, New Folder…)</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.3.0" date="2026-10-26">
+      <description>
+        <ul>
+          <li>Quick preview with the space bar, as in GNOME Files (GNOME Sushi); the arrow keys move to the next file</li>
+          <li>Batch rename: found text highlighted in orange as in GNOME Files, aligned preview columns</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.2.0" date="2026-10-26">
+      <description>
+        <ul>
+          <li>Image tools: resize, rotate and convert images (JPEG, PNG, WebP, TIFF; HEIC and AVIF read), several at once and in one pass, never overwriting</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-10-26">
+      <description>
+        <ul>
+          <li>Batch rename, as in GNOME Files: rename using a template (original name, automatic numbers, photo, music and video metadata) or find and replace text, with a live preview and conflict checks; undone in one step</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.10" date="2026-10-25">
+      <description>
+        <ul>
+          <li>Type to find a file also works when the keyboard focus was lost after opening a folder from Other Locations</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.9" date="2026-10-25">
+      <description>
+        <ul>
+          <li>A folder opened from Other Locations or This PC gets the keyboard focus: typing to find a file, then Enter, opens it</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.8" date="2026-10-25">
+      <description>
+        <ul>
+          <li>Grid view: same cells and spacing as GNOME Files 46, emblems beside the icon</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.7" date="2026-10-25">
+      <description>
+        <ul>
+          <li>In search, the Down and Up arrow keys move from the search field into the results</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.6" date="2026-10-24">
+      <description>
+        <ul>
+          <li>Clicking an empty area clears the selection, as in GNOME Files</li>
+          <li>The file operations button shows a check mark once everything is done</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.5" date="2026-10-24">
+      <description>
+        <p>New option: type the start of a name to go to the file without filtering the list, as in Nemo or Thunar.</p>
+      </description>
+    </release>
+    <release version="1.0.4" date="2026-10-24">
+      <description>
+        <p>Typing a path in the location bar suggests matching folders, as in GNOME Files.</p>
+      </description>
+    </release>
+    <release version="1.0.3" date="2026-10-24">
+      <description>
+        <ul>
+          <li>Search selects the best match as you type, and Enter opens it, as in GNOME Files</li>
+          <li>Opening a folder from the search results ends the search and shows its whole content</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.2" date="2026-10-24">
+      <description>
+        <ul>
+          <li>Long choices in drop-down lists are no longer cut off</li>
+          <li>Grid view: long names stay inside the selection</li>
+          <li>Bookmarks duplicating your personal folders (often added by Thunar) are hidden, as in GNOME Files</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.1" date="2026-10-24">
+      <description>
+        <p>Holding dragged files over a folder opens it after half a second, as in GNOME Files.</p>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-10-23">
+      <description>
+        <p>First release on the PPA.</p>
+      </description>
+    </release>
+  </releases>
+</component>

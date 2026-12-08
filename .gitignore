@@ -3,3 +3,6 @@ __pycache__/
 *.part
 build/
 dist/
+target/
+*.rs.bk
+.DS_Store

@@ -1,0 +1,33 @@
+[Desktop Entry]
+Type=Application
+Name=LFiles
+GenericName=File Manager
+GenericName[fr]=Gestionnaire de fichiers
+GenericName[de]=Dateiverwaltung
+Comment=CrystalDE file manager (fork of Odysseus) — dual panel, columns, archives and PDF tools built in
+Comment[fr]=Gestionnaire de fichiers CrystalDE (fork d'Odysseus) : double panneau, colonnes, archives et outils PDF intégrés
+Comment[de]=CrystalDE-Dateiverwaltung (Fork von Odysseus): Zwei Fenster, Spaltenansicht, Archive und PDF-Werkzeuge integriert
+Exec=lfiles %U
+Icon=dev.crystalde.LFiles
+Terminal=false
+Categories=GTK;GNOME;Utility;Core;FileManager;FileTools;
+Keywords=folder;manager;explore;disk;filesystem;nautilus;dual;panel;columns;crystalde;
+Keywords[fr]=dossier;gestionnaire;fichiers;explorer;disque;nautilus;double;panneau;colonnes;crystalde;
+Keywords[de]=Ordner;Dateien;Explorer;Datenträger;nautilus;Zwei;Fenster;Spalten;crystalde;
+StartupNotify=true
+DBusActivatable=true
+StartupWMClass=dev.crystalde.LFiles
+MimeType=inode/directory;
+Actions=new-window;dual;
+
+[Desktop Action new-window]
+Name=New Window
+Name[fr]=Nouvelle fenêtre
+Name[de]=Neues Fenster
+Exec=lfiles --new-window
+
+[Desktop Action dual]
+Name=Dual Panel
+Name[fr]=Double panneau
+Name[de]=Zwei Fenster
+Exec=lfiles --new-window --dual

@@ -6,8 +6,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from odysseus.backend import archive, formats, tools  # noqa: E402
-from odysseus.backend.engine import Job, PasswordRequired  # noqa: E402
+from lfiles.backend import archive, formats, tools  # noqa: E402
+from lfiles.backend.engine import Job, PasswordRequired  # noqa: E402
 
 
 def run(func):
@@ -161,7 +161,7 @@ class BackendTest(unittest.TestCase):
     def test_smart_folder_permissions(self):
         """Extraction intelligente à plusieurs éléments : dossier en droits ordinaires (pas 0700)."""
         import stat
-        from odysseus.backend.engine import UMASK
+        from lfiles.backend.engine import UMASK
         arc = os.path.join(self.root, "deux.zip")
         run(lambda j: archive.create(j, [os.path.join(self.src, "lisez-moi.txt"),
                                          os.path.join(self.src, "sous dossier")], arc,
@@ -178,7 +178,7 @@ class BackendTest(unittest.TestCase):
         if not shutil.which("setpriv") or os.getuid() != 0:
             self.skipTest("setpriv / root requis pour rendre un fichier illisible")
         code = ("import sys; sys.path.insert(0, %r)\n"
-                "from odysseus.backend import archive\nfrom odysseus.backend.engine import Job\n"
+                "from lfiles.backend import archive\nfrom odysseus.backend.engine import Job\n"
                 "j = Job('x', lambda j: None)\n"
                 "out = archive.create(j, [%r], %r, archive.CreateOptions(fmt=%r))\n"
                 "print([p.rsplit('/', 1)[-1] for p, _ in j.skipped_files])")
@@ -202,7 +202,7 @@ class BackendTest(unittest.TestCase):
         if not shutil.which("setpriv") or os.getuid() != 0:
             self.skipTest("setpriv / root requis pour rendre un fichier illisible")
         code = ("import sys; sys.path.insert(0, %r)\n"
-                "from odysseus.backend import archive\nfrom odysseus.backend.engine import Job\n"
+                "from lfiles.backend import archive\nfrom odysseus.backend.engine import Job\n"
                 "j = Job('x', lambda j: None)\n"
                 "archive.create(j, [%r], %r, archive.CreateOptions(fmt=%r, delete_after=True))\n")
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -275,7 +275,7 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(tools.parse_size("4,7g"), int(4.7 * 1024 ** 3))
 
     def test_mounted_disks(self):
-        from odysseus.backend import devices
+        from lfiles.backend import devices
         fake = os.path.join(self.root, "mounts")
         with open(fake, "w") as fh:
             fh.write("""/dev/sda2 / ext4 rw 0 0
@@ -347,7 +347,7 @@ class GioOpsTest(unittest.TestCase):
     """Opérations par GIO (emplacements sans chemin local), vérifiées ici sur des fichiers locaux."""
 
     def test_copy_rename_delete(self):
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         d = tempfile.mkdtemp()
         os.makedirs(os.path.join(d, "src", "sous"))
         with open(os.path.join(d, "src", "sous", "f.txt"), "w") as fh:
@@ -569,7 +569,7 @@ class AuditLinksTest(unittest.TestCase):
 class AuditDragCacheTest(unittest.TestCase):
     def test_cache_keeps_only_selection_and_given(self):
         """Audit : changer de sélection ne fait plus grossir le cache du glisser sans fin."""
-        from odysseus.ui.archive_drag import DragCache
+        from lfiles.ui.archive_drag import DragCache
         with tempfile.TemporaryDirectory() as root:
             def extracted(name):
                 folder = tempfile.mkdtemp(dir=root)

@@ -1,0 +1,1072 @@
+use crate::scanner::{FileEntry, format_date, human_size, scan_dir, SortKey};
+use crate::tags;
+use crate::thumbs;
+use crate::ui::quicklook::icon_for_entry;
+use gtk4::gdk;
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::pango;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewMode {
+    List,
+    Grid,
+    Columns,
+    Gallery,
+}
+
+impl ViewMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ViewMode::List => "list",
+            ViewMode::Grid => "grid",
+            ViewMode::Columns => "columns",
+            ViewMode::Gallery => "gallery",
+        }
+    }
+
+    pub fn from_str(s: &str) -> Self {
+        match s {
+            "grid" => ViewMode::Grid,
+            "columns" => ViewMode::Columns,
+            "gallery" => ViewMode::Gallery,
+            _ => ViewMode::List,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct ViewCallbacks {
+    pub on_activate: Rc<dyn Fn(&FileEntry)>,
+    pub on_selection_changed: Rc<dyn Fn()>,
+    pub on_context_menu: Rc<dyn Fn(f64, f64, bool)>,
+    pub on_drop: Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>,
+    pub on_columns_nav: Rc<dyn Fn(PathBuf)>,
+    pub on_open_tab: Rc<dyn Fn(PathBuf)>,
+    pub on_sort: Rc<dyn Fn(SortKey)>,
+}
+
+pub struct FileViews {
+    pub stack: gtk4::Stack,
+    pub store: gio::ListStore,
+    pub selection: gtk4::MultiSelection,
+    pub list_view: gtk4::ColumnView,
+    pub grid_view: gtk4::GridView,
+    pub miller_scroll: gtk4::ScrolledWindow,
+    miller_chain: gtk4::Box,
+    miller_selected: Rc<RefCell<Option<FileEntry>>>,
+    gallery_picture: gtk4::Picture,
+    gallery_icon: gtk4::Image,
+    gallery_name: gtk4::Label,
+    gallery_meta: gtk4::Label,
+    gallery_strip: gtk4::Box,
+    callbacks: ViewCallbacks,
+    current_dir: Rc<RefCell<PathBuf>>,
+    pub mode: Rc<RefCell<ViewMode>>,
+}
+
+fn attach_drag_source(
+    widget: &impl IsA<gtk4::Widget>,
+    entry_getter: impl Fn() -> Option<Vec<FileEntry>> + 'static,
+) {
+    let drag = gtk4::DragSource::builder()
+        .actions(gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::LINK)
+        .build();
+
+    let getter = Rc::new(entry_getter);
+    let getter_c = getter.clone();
+    drag.connect_prepare(move |_src, _x, _y| {
+        let entries = getter_c()?;
+        if entries.is_empty() {
+            return None;
+        }
+        let files: Vec<gio::File> = entries.iter().map(|e| gio::File::for_path(&e.path)).collect();
+        let fl = gdk::FileList::from_array(&files);
+        Some(gdk::ContentProvider::for_value(&fl.to_value()))
+    });
+
+    drag.connect_drag_begin(move |src, drag_obj| {
+        let icon = gtk4::DragIcon::for_drag(drag_obj);
+        if let Some(entries) = getter() {
+            let hbox = gtk4::Box::builder().spacing(6).css_classes(["drag-icon"]).build();
+            if let Some(first) = entries.first() {
+                let img = gtk4::Image::from_gicon(&icon_for_entry(first));
+                img.set_pixel_size(32);
+                hbox.append(&img);
+            }
+            if entries.len() > 1 {
+                let badge = gtk4::Label::builder()
+                    .label(&entries.len().to_string())
+                    .css_classes(["drag-count"])
+                    .build();
+                hbox.append(&badge);
+            }
+            icon.set_child(Some(&hbox));
+        } else {
+            let _ = src;
+        }
+    });
+
+    widget.add_controller(drag);
+}
+
+fn attach_row_drop_target(
+    widget: &impl IsA<gtk4::Widget>,
+    dest_getter: impl Fn() -> Option<PathBuf> + 'static,
+    on_drop: Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>,
+) {
+    let drop = gtk4::DropTarget::new(
+        gdk::FileList::static_type(),
+        gdk::DragAction::COPY | gdk::DragAction::MOVE,
+    );
+    let dest_getter = Rc::new(dest_getter);
+    let dg = dest_getter.clone();
+    let w_weak = widget.downgrade();
+    drop.connect_enter(move |_, _, _| {
+        if dg().is_some() {
+            if let Some(w) = w_weak.upgrade() {
+                w.add_css_class("drop-row");
+            }
+            gdk::DragAction::MOVE
+        } else {
+            gdk::DragAction::empty()
+        }
+    });
+    let w_weak = widget.downgrade();
+    drop.connect_leave(move |_| {
+        if let Some(w) = w_weak.upgrade() {
+            w.remove_css_class("drop-row");
+        }
+    });
+    let w_weak = widget.downgrade();
+    drop.connect_drop(move |t, val, _, _| {
+        if let Some(w) = w_weak.upgrade() {
+            w.remove_css_class("drop-row");
+        }
+        let Some(dest) = dest_getter() else { return false };
+        let Ok(fl) = val.get::<gdk::FileList>() else { return false };
+        let paths: Vec<PathBuf> = fl.files().into_iter().filter_map(|f| f.path()).collect();
+        if paths.is_empty() {
+            return false;
+        }
+        let act = t
+            .current_drop()
+            .map(|d| d.actions())
+            .unwrap_or(gdk::DragAction::COPY);
+        let is_move = act.contains(gdk::DragAction::MOVE) && !act.contains(gdk::DragAction::COPY);
+        on_drop(paths, dest, is_move);
+        true
+    });
+    widget.add_controller(drop);
+}
+
+fn attach_cell_context(
+    widget: &impl IsA<gtk4::Widget>,
+    selection: &gtk4::MultiSelection,
+    store: &gio::ListStore,
+    entry_rc: &Rc<RefCell<Option<FileEntry>>>,
+    on_menu: &Rc<dyn Fn(f64, f64, bool)>,
+    root_ref: &gtk4::Stack,
+) {
+    let g = gtk4::GestureClick::builder().button(3).build();
+    let sel = selection.clone();
+    let st = store.clone();
+    let er = entry_rc.clone();
+    let cb = on_menu.clone();
+    let rr = root_ref.clone();
+    let w_weak = widget.downgrade();
+    g.connect_pressed(move |gesture, _, x, y| {
+        gesture.set_state(gtk4::EventSequenceState::Claimed);
+        if let Some(entry) = er.borrow().as_ref() {
+            for i in 0..st.n_items() {
+                if let Some(obj) = st.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                    if obj.borrow::<FileEntry>().path == entry.path {
+                        if !sel.is_selected(i) {
+                            sel.select_item(i, true);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(w) = w_weak.upgrade() {
+            if let Some(pt) = w.compute_point(&rr, &gtk4::graphene::Point::new(x as f32, y as f32)) {
+                cb(pt.x() as f64, pt.y() as f64, true);
+                return;
+            }
+        }
+        cb(x, y, true);
+    });
+    widget.add_controller(g);
+}
+
+fn attach_middle_tab(
+    widget: &impl IsA<gtk4::Widget>,
+    entry_rc: &Rc<RefCell<Option<FileEntry>>>,
+    on_open_tab: &Rc<dyn Fn(PathBuf)>,
+) {
+    let m = gtk4::GestureClick::builder().button(2).build();
+    let er = entry_rc.clone();
+    let cb = on_open_tab.clone();
+    m.connect_pressed(move |g, _, _, _| {
+        if let Some(e) = er.borrow().as_ref() {
+            if e.is_dir {
+                g.set_state(gtk4::EventSequenceState::Claimed);
+                cb(e.path.clone());
+            }
+        }
+    });
+    widget.add_controller(m);
+}
+
+fn render_tag_dots(tag_box: &gtk4::Box, path: &Path) {
+    while let Some(c) = tag_box.first_child() {
+        tag_box.remove(&c);
+    }
+    let file_tags = tags::get_tags(path);
+    for k in &file_tags {
+        if let Some((_, hex)) = tags::tag_info(k) {
+            let dot = gtk4::DrawingArea::builder()
+                .width_request(9)
+                .height_request(9)
+                .valign(gtk4::Align::Center)
+                .build();
+            let r = u8::from_str_radix(&hex[1..3], 16).unwrap_or(128) as f64 / 255.0;
+            let g = u8::from_str_radix(&hex[3..5], 16).unwrap_or(128) as f64 / 255.0;
+            let b = u8::from_str_radix(&hex[5..7], 16).unwrap_or(128) as f64 / 255.0;
+            dot.set_draw_func(move |_, cr, w, h| {
+                cr.set_source_rgb(r, g, b);
+                cr.arc(
+                    w as f64 / 2.0,
+                    h as f64 / 2.0,
+                    (w.min(h) as f64 / 2.0) - 0.5,
+                    0.0,
+                    std::f64::consts::TAU,
+                );
+                let _ = cr.fill();
+            });
+            tag_box.append(&dot);
+        }
+    }
+    tag_box.set_visible(!file_tags.is_empty());
+}
+
+impl FileViews {
+    pub fn new(callbacks: ViewCallbacks) -> Rc<Self> {
+        let stack = gtk4::Stack::builder()
+            .vexpand(true)
+            .hexpand(true)
+            .transition_type(gtk4::StackTransitionType::Crossfade)
+            .transition_duration(150)
+            .build();
+        let store = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let selection = gtk4::MultiSelection::new(Some(store.clone()));
+
+        let list_view = gtk4::ColumnView::builder()
+            .show_row_separators(false)
+            .show_column_separators(false)
+            .enable_rubberband(true)
+            .css_classes(["file-view"])
+            .build();
+        list_view.set_model(Some(&selection));
+
+        let grid_factory = gtk4::SignalListItemFactory::new();
+        let grid_view = gtk4::GridView::builder()
+            .factory(&grid_factory)
+            .max_columns(10)
+            .min_columns(1)
+            .enable_rubberband(true)
+            .css_classes(["file-grid"])
+            .build();
+        grid_view.set_model(Some(&selection));
+
+        let list_scroll = gtk4::ScrolledWindow::builder()
+            .child(&list_view)
+            .vexpand(true)
+            .hexpand(true)
+            .build();
+        let grid_scroll = gtk4::ScrolledWindow::builder()
+            .child(&grid_view)
+            .vexpand(true)
+            .hexpand(true)
+            .build();
+
+        let miller_chain = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+        let miller_scroll = gtk4::ScrolledWindow::builder()
+            .child(&miller_chain)
+            .vexpand(true)
+            .hexpand(true)
+            .vscrollbar_policy(gtk4::PolicyType::Never)
+            .build();
+        miller_scroll.add_css_class("miller-view");
+
+        // Gallery view
+        let gallery_root = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .vexpand(true)
+            .hexpand(true)
+            .build();
+        let g_center = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(10)
+            .vexpand(true)
+            .hexpand(true)
+            .valign(gtk4::Align::Center)
+            .halign(gtk4::Align::Center)
+            .margin_top(18)
+            .margin_bottom(12)
+            .margin_start(24)
+            .margin_end(24)
+            .build();
+        let gallery_picture = gtk4::Picture::builder()
+            .can_shrink(true)
+            .content_fit(gtk4::ContentFit::Contain)
+            .vexpand(true)
+            .hexpand(true)
+            .visible(false)
+            .build();
+        gallery_picture.set_size_request(360, 260);
+        let gallery_icon = gtk4::Image::builder().pixel_size(96).build();
+        let gallery_name = gtk4::Label::builder()
+            .css_classes(["title-2"])
+            .ellipsize(pango::EllipsizeMode::Middle)
+            .build();
+        let gallery_meta = gtk4::Label::builder()
+            .css_classes(["dim-label", "caption"])
+            .build();
+        g_center.append(&gallery_picture);
+        g_center.append(&gallery_icon);
+        g_center.append(&gallery_name);
+        g_center.append(&gallery_meta);
+        gallery_root.append(&g_center);
+
+        let gallery_strip = gtk4::Box::builder().spacing(6).build();
+        let gallery_strip_scroll = gtk4::ScrolledWindow::builder()
+            .child(&gallery_strip)
+            .vscrollbar_policy(gtk4::PolicyType::Never)
+            .hscrollbar_policy(gtk4::PolicyType::Automatic)
+            .css_classes(["gallery-strip"])
+            .build();
+        gallery_root.append(&gallery_strip_scroll);
+
+        // Empty / status page
+        let empty = libadwaita::StatusPage::builder()
+            .icon_name("folder-symbolic")
+            .title("Pusty folder")
+            .build();
+        empty.add_css_class("compact");
+
+        stack.add_named(&list_scroll, Some("list"));
+        stack.add_named(&grid_scroll, Some("grid"));
+        stack.add_named(&miller_scroll, Some("columns"));
+        stack.add_named(&gallery_root, Some("gallery"));
+        stack.add_named(&empty, Some("empty"));
+
+        let views = Rc::new(Self {
+            stack,
+            store,
+            selection,
+            list_view,
+            grid_view,
+            miller_scroll,
+            miller_chain,
+            miller_selected: Rc::new(RefCell::new(None)),
+            gallery_picture,
+            gallery_icon,
+            gallery_name,
+            gallery_meta,
+            gallery_strip,
+            callbacks,
+            current_dir: Rc::new(RefCell::new(PathBuf::from("/"))),
+            mode: Rc::new(RefCell::new(ViewMode::List)),
+        });
+
+        views.setup_list_columns();
+        views.setup_grid_factory(&grid_factory);
+        views.setup_view_signals();
+        views
+    }
+
+    fn setup_list_columns(&self) {
+        // 1. Name column
+        let f_name = gtk4::SignalListItemFactory::new();
+        let sel_c = self.selection.clone();
+        let store_c = self.store.clone();
+        let cb = self.callbacks.clone();
+        let st_ref = self.stack.clone();
+
+        f_name.connect_setup(move |_, item| {
+            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let hbox = gtk4::Box::builder()
+                .spacing(10)
+                .hexpand(true)
+                .vexpand(true)
+                .css_classes(["name-cell"])
+                .build();
+            let img = gtk4::Image::builder().pixel_size(20).build();
+            let lbl = gtk4::Label::builder()
+                .xalign(0.0)
+                .ellipsize(pango::EllipsizeMode::Middle)
+                .hexpand(true)
+                .build();
+            let tag_box = gtk4::Box::builder()
+                .spacing(4)
+                .halign(gtk4::Align::End)
+                .valign(gtk4::Align::Center)
+                .visible(false)
+                .build();
+            hbox.append(&img);
+            hbox.append(&lbl);
+            hbox.append(&tag_box);
+            li.set_child(Some(&hbox));
+
+            let entry_rc: Rc<RefCell<Option<FileEntry>>> = Rc::new(RefCell::new(None));
+            unsafe { hbox.set_data("entry_rc", entry_rc.clone()) };
+
+            attach_cell_context(&hbox, &sel_c, &store_c, &entry_rc, &cb.on_context_menu, &st_ref);
+            attach_middle_tab(&hbox, &entry_rc, &cb.on_open_tab);
+
+            let sel_drag = sel_c.clone();
+            let store_drag = store_c.clone();
+            let er_drag = entry_rc.clone();
+            attach_drag_source(&hbox, move || {
+                let clicked = er_drag.borrow().clone()?;
+                let selected = selected_entries_from(&sel_drag, &store_drag);
+                // Only start Drag & Drop when dragging an already-selected item;
+                // dragging an unselected item falls through to rubberband selection.
+                if selected.iter().any(|e| e.path == clicked.path) {
+                    Some(selected)
+                } else {
+                    None
+                }
+            });
+
+            let er_drop = entry_rc.clone();
+            attach_row_drop_target(
+                &hbox,
+                move || {
+                    let e = er_drop.borrow();
+                    e.as_ref().filter(|x| x.is_dir).map(|x| x.path.clone())
+                },
+                cb.on_drop.clone(),
+            );
+        });
+
+        f_name.connect_bind(|_, item| {
+            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
+            let entry = obj.borrow::<FileEntry>().clone();
+            let hbox = li.child().unwrap().downcast::<gtk4::Box>().unwrap();
+            let img = hbox.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
+            let lbl = img.next_sibling().unwrap().downcast::<gtk4::Label>().unwrap();
+            let tag_box = hbox.last_child().unwrap().downcast::<gtk4::Box>().unwrap();
+
+            img.remove_css_class("thumbnail");
+            img.set_from_gicon(&icon_for_entry(&entry));
+            img.set_opacity(if entry.hidden { 0.45 } else { 1.0 });
+            unsafe { img.set_data("thumb_path", entry.path.clone()) };
+            if !entry.is_dir {
+                thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 160);
+            }
+            lbl.set_text(&entry.name);
+            render_tag_dots(&tag_box, &entry.path);
+
+            unsafe {
+                if let Some(rc) = hbox.data::<Rc<RefCell<Option<FileEntry>>>>("entry_rc") {
+                    *rc.as_ref().borrow_mut() = Some(entry);
+                }
+            }
+        });
+
+        let col_name = gtk4::ColumnViewColumn::builder()
+            .title("Nazwa")
+            .factory(&f_name)
+            .expand(true)
+            .resizable(true)
+            .sorter(&gtk4::CustomSorter::new(|_, _| gtk4::Ordering::Equal))
+            .build();
+        unsafe { col_name.set_data("sort_key", SortKey::Name) };
+        self.list_view.append_column(&col_name);
+
+        // 2. Size, Type, Date columns
+        for (title, kind, sort_k, xalign, width) in [
+            ("Rozmiar", "size", SortKey::Size, 1.0_f32, 95),
+            ("Typ", "type", SortKey::Type, 0.0_f32, 160),
+            ("Zmodyfikowano", "date", SortKey::Date, 0.0_f32, 150),
+        ] {
+            let f = gtk4::SignalListItemFactory::new();
+            let sel_c = self.selection.clone();
+            let store_c = self.store.clone();
+            let cb = self.callbacks.clone();
+            let st_ref = self.stack.clone();
+
+            f.connect_setup(move |_, item| {
+                let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+                let lbl = gtk4::Label::builder()
+                    .xalign(xalign)
+                    .hexpand(true)
+                    .vexpand(true)
+                    .ellipsize(pango::EllipsizeMode::End)
+                    .css_classes(["dim-label", "numeric"])
+                    .build();
+                li.set_child(Some(&lbl));
+
+                let entry_rc: Rc<RefCell<Option<FileEntry>>> = Rc::new(RefCell::new(None));
+                unsafe { lbl.set_data("entry_rc", entry_rc.clone()) };
+                attach_cell_context(&lbl, &sel_c, &store_c, &entry_rc, &cb.on_context_menu, &st_ref);
+            });
+
+            f.connect_bind(move |_, item| {
+                let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+                let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
+                let entry = obj.borrow::<FileEntry>().clone();
+                let lbl = li.child().unwrap().downcast::<gtk4::Label>().unwrap();
+                let txt = match kind {
+                    "size" => {
+                        if entry.is_dir {
+                            "—".to_string()
+                        } else {
+                            human_size(entry.size)
+                        }
+                    }
+                    "type" => {
+                        if entry.is_dir {
+                            "Folder".to_string()
+                        } else {
+                            gio::content_type_get_description(&entry.content_type).to_string()
+                        }
+                    }
+                    "date" => format_date(entry.mtime),
+                    _ => String::new(),
+                };
+                lbl.set_text(&txt);
+                unsafe {
+                    if let Some(rc) = lbl.data::<Rc<RefCell<Option<FileEntry>>>>("entry_rc") {
+                        *rc.as_ref().borrow_mut() = Some(entry);
+                    }
+                }
+            });
+
+            let col = gtk4::ColumnViewColumn::builder()
+                .title(title)
+                .factory(&f)
+                .fixed_width(width)
+                .resizable(true)
+                .sorter(&gtk4::CustomSorter::new(|_, _| gtk4::Ordering::Equal))
+                .build();
+            unsafe { col.set_data("sort_key", sort_k) };
+            self.list_view.append_column(&col);
+        }
+
+        if let Some(sorter) = self.list_view.sorter().and_then(|s| s.downcast::<gtk4::ColumnViewSorter>().ok()) {
+            let on_sort = self.callbacks.on_sort.clone();
+            sorter.connect_changed(move |s, _| {
+                if let Some(col) = s.primary_sort_column() {
+                    if let Some(key) = unsafe { col.data::<SortKey>("sort_key").map(|k| *k.as_ref()) } {
+                        on_sort(key);
+                    }
+                }
+            });
+        }
+    }
+
+    fn setup_grid_factory(&self, factory: &gtk4::SignalListItemFactory) {
+        let sel_c = self.selection.clone();
+        let store_c = self.store.clone();
+        let cb = self.callbacks.clone();
+        let st_ref = self.stack.clone();
+
+        factory.connect_setup(move |_, item| {
+            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let outer = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Vertical)
+                .spacing(6)
+                .hexpand(true)
+                .vexpand(true)
+                .css_classes(["grid-cell"])
+                .build();
+            let icon_wrap = gtk4::Box::builder()
+                .halign(gtk4::Align::Center)
+                .css_classes(["grid-icon-wrap"])
+                .build();
+            let img = gtk4::Image::builder().pixel_size(64).build();
+            icon_wrap.append(&img);
+            let lbl = gtk4::Label::builder()
+                .wrap(true)
+                .wrap_mode(pango::WrapMode::WordChar)
+                .lines(2)
+                .ellipsize(pango::EllipsizeMode::Middle)
+                .justify(gtk4::Justification::Center)
+                .halign(gtk4::Align::Center)
+                .max_width_chars(14)
+                .css_classes(["grid-label-pill"])
+                .build();
+            outer.append(&icon_wrap);
+            outer.append(&lbl);
+            li.set_child(Some(&outer));
+
+            let entry_rc: Rc<RefCell<Option<FileEntry>>> = Rc::new(RefCell::new(None));
+            unsafe { outer.set_data("entry_rc", entry_rc.clone()) };
+            attach_cell_context(&outer, &sel_c, &store_c, &entry_rc, &cb.on_context_menu, &st_ref);
+            attach_middle_tab(&outer, &entry_rc, &cb.on_open_tab);
+
+            let sel_drag = sel_c.clone();
+            let store_drag = store_c.clone();
+            let er_drag = entry_rc.clone();
+            attach_drag_source(&outer, move || {
+                let clicked = er_drag.borrow().clone()?;
+                let selected = selected_entries_from(&sel_drag, &store_drag);
+                // Only start Drag & Drop when dragging an already-selected item;
+                // dragging an unselected item falls through to rubberband selection.
+                if selected.iter().any(|e| e.path == clicked.path) {
+                    Some(selected)
+                } else {
+                    None
+                }
+            });
+
+            let er_drop = entry_rc.clone();
+            attach_row_drop_target(
+                &outer,
+                move || {
+                    let e = er_drop.borrow();
+                    e.as_ref().filter(|x| x.is_dir).map(|x| x.path.clone())
+                },
+                cb.on_drop.clone(),
+            );
+        });
+
+        factory.connect_bind(|_, item| {
+            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
+            let entry = obj.borrow::<FileEntry>().clone();
+            let outer = li.child().unwrap().downcast::<gtk4::Box>().unwrap();
+            let icon_wrap = outer.first_child().unwrap().downcast::<gtk4::Box>().unwrap();
+            let img = icon_wrap.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
+            let lbl = outer.last_child().unwrap().downcast::<gtk4::Label>().unwrap();
+
+            img.remove_css_class("thumbnail");
+            img.set_from_gicon(&icon_for_entry(&entry));
+            img.set_opacity(if entry.hidden { 0.45 } else { 1.0 });
+            unsafe { img.set_data("thumb_path", entry.path.clone()) };
+            if !entry.is_dir {
+                thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 160);
+            }
+            lbl.set_text(&entry.name);
+
+            unsafe {
+                if let Some(rc) = outer.data::<Rc<RefCell<Option<FileEntry>>>>("entry_rc") {
+                    *rc.as_ref().borrow_mut() = Some(entry);
+                }
+            }
+        });
+    }
+
+    fn setup_view_signals(self: &Rc<Self>) {
+        let store_a = self.store.clone();
+        let cb_a = self.callbacks.on_activate.clone();
+        self.list_view.connect_activate(move |_, pos| {
+            if let Some(obj) = store_a.item(pos).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                let e = obj.borrow::<FileEntry>().clone();
+                cb_a(&e);
+            }
+        });
+
+        let store_b = self.store.clone();
+        let cb_b = self.callbacks.on_activate.clone();
+        self.grid_view.connect_activate(move |_, pos| {
+            if let Some(obj) = store_b.item(pos).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                let e = obj.borrow::<FileEntry>().clone();
+                cb_b(&e);
+            }
+        });
+
+        let views_weak = Rc::downgrade(self);
+        self.selection.connect_selection_changed(move |_, _, _| {
+            if let Some(v) = views_weak.upgrade() {
+                v.sync_gallery_selection();
+                (v.callbacks.on_selection_changed)();
+            }
+        });
+
+        // Background drop target on list/grid
+        for w in [self.list_view.upcast_ref::<gtk4::Widget>(), self.grid_view.upcast_ref::<gtk4::Widget>()] {
+            let cur_dir = self.current_dir.clone();
+            attach_row_drop_target(
+                w,
+                move || Some(cur_dir.borrow().clone()),
+                self.callbacks.on_drop.clone(),
+            );
+
+            let bg_click = gtk4::GestureClick::builder().button(3).build();
+            let cb_menu = self.callbacks.on_context_menu.clone();
+            let st_ref = self.stack.clone();
+            let w_weak = w.downgrade();
+            bg_click.connect_pressed(move |_, _, x, y| {
+                if let Some(ww) = w_weak.upgrade() {
+                    if let Some(pt) = ww.compute_point(&st_ref, &gtk4::graphene::Point::new(x as f32, y as f32)) {
+                        cb_menu(pt.x() as f64, pt.y() as f64, false);
+                        return;
+                    }
+                }
+                cb_menu(x, y, false);
+            });
+            w.add_controller(bg_click);
+        }
+    }
+
+    pub fn set_entries(self: &Rc<Self>, dir: &Path, entries: Vec<FileEntry>) {
+        *self.current_dir.borrow_mut() = dir.to_path_buf();
+        self.store.remove_all();
+        for e in &entries {
+            self.store.append(&glib::BoxedAnyObject::new(e.clone()));
+        }
+        self.rebuild_gallery_strip(&entries);
+        if *self.mode.borrow() == ViewMode::Columns {
+            self.rebuild_miller(dir);
+        }
+        self.refresh_visible_page();
+    }
+
+    pub fn set_mode(self: &Rc<Self>, mode: ViewMode) {
+        *self.mode.borrow_mut() = mode;
+        if mode == ViewMode::Columns {
+            let dir = self.current_dir.borrow().clone();
+            self.rebuild_miller(&dir);
+        }
+        self.refresh_visible_page();
+    }
+
+    pub fn refresh_visible_page(&self) {
+        let mode = *self.mode.borrow();
+        if self.store.n_items() == 0 && mode != ViewMode::Columns {
+            self.stack.set_visible_child_name("empty");
+        } else {
+            self.stack.set_visible_child_name(mode.as_str());
+        }
+    }
+
+    pub fn selected_entries(&self) -> Vec<FileEntry> {
+        if *self.mode.borrow() == ViewMode::Columns {
+            if let Some(e) = self.miller_selected.borrow().clone() {
+                return vec![e];
+            }
+        }
+        selected_entries_from(&self.selection, &self.store)
+    }
+
+    pub fn step_selection(&self, delta: i32) {
+        let n = self.store.n_items() as i32;
+        if n == 0 {
+            return;
+        }
+        let cur = (0..n as u32)
+            .find(|&i| self.selection.is_selected(i))
+            .map(|i| i as i32)
+            .unwrap_or(0);
+        let next = (cur + delta).clamp(0, n - 1) as u32;
+        self.selection.select_item(next, true);
+    }
+
+    fn rebuild_gallery_strip(self: &Rc<Self>, entries: &[FileEntry]) {
+        while let Some(c) = self.gallery_strip.first_child() {
+            self.gallery_strip.remove(&c);
+        }
+        for (idx, entry) in entries.iter().take(200).enumerate() {
+            let btn = gtk4::ToggleButton::builder()
+                .css_classes(["flat", "gallery-thumb"])
+                .build();
+            let col = gtk4::Box::builder()
+                .orientation(gtk4::Orientation::Vertical)
+                .spacing(4)
+                .width_request(72)
+                .build();
+            let img = gtk4::Image::from_gicon(&icon_for_entry(entry));
+            img.set_pixel_size(40);
+            unsafe { img.set_data("thumb_path", entry.path.clone()) };
+            if !entry.is_dir {
+                thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 96);
+            }
+            let lbl = gtk4::Label::builder()
+                .label(&entry.name)
+                .ellipsize(pango::EllipsizeMode::End)
+                .max_width_chars(10)
+                .css_classes(["caption"])
+                .build();
+            col.append(&img);
+            col.append(&lbl);
+            btn.set_child(Some(&col));
+
+            let sel = self.selection.clone();
+            btn.connect_toggled(move |b| {
+                if b.is_active() {
+                    sel.select_item(idx as u32, true);
+                }
+            });
+            self.gallery_strip.append(&btn);
+        }
+        self.sync_gallery_selection();
+    }
+
+    fn sync_gallery_selection(&self) {
+        let entries = selected_entries_from(&self.selection, &self.store);
+        let entry = entries.into_iter().next().or_else(|| {
+            self.store
+                .item(0)
+                .and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok())
+                .map(|b| b.borrow::<FileEntry>().clone())
+        });
+        let Some(e) = entry else {
+            self.gallery_picture.set_visible(false);
+            self.gallery_icon.set_visible(false);
+            self.gallery_name.set_text("");
+            self.gallery_meta.set_text("");
+            return;
+        };
+
+        self.gallery_name.set_text(&e.name);
+        let mut parts = Vec::new();
+        if !e.is_dir {
+            parts.push(human_size(e.size));
+        }
+        if e.mtime > 0 {
+            parts.push(format_date(e.mtime));
+        }
+        self.gallery_meta.set_text(&parts.join("  ·  "));
+
+        if !e.is_dir && e.content_type.starts_with("image/") && e.path.is_file() {
+            self.gallery_picture.set_file(Some(&gio::File::for_path(&e.path)));
+            self.gallery_picture.set_visible(true);
+            self.gallery_icon.set_visible(false);
+        } else {
+            self.gallery_picture.set_visible(false);
+            self.gallery_icon.set_from_gicon(&icon_for_entry(&e));
+            self.gallery_icon.set_visible(true);
+        }
+    }
+
+    fn rebuild_miller(self: &Rc<Self>, path: &Path) {
+        while let Some(c) = self.miller_chain.first_child() {
+            self.miller_chain.remove(&c);
+        }
+        *self.miller_selected.borrow_mut() = None;
+
+        let mut chain = vec![path.to_path_buf()];
+        let mut cur = path.to_path_buf();
+        for _ in 0..2 {
+            let Some(p) = cur.parent() else { break };
+            if p == cur {
+                break;
+            }
+            chain.insert(0, p.to_path_buf());
+            cur = p.to_path_buf();
+        }
+        for dir in chain {
+            self.append_miller_column(&dir);
+        }
+    }
+
+    fn append_miller_column(self: &Rc<Self>, dir: &Path) {
+        let col_box = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .width_request(230)
+            .css_classes(["miller-column"])
+            .build();
+        let lb = gtk4::ListBox::builder()
+            .selection_mode(gtk4::SelectionMode::Single)
+            .css_classes(["navigation-sidebar", "miller-list"])
+            .build();
+
+        let entries = scan_dir(dir, false, SortKey::Name, false).unwrap_or_default();
+        for entry in entries {
+            let row = gtk4::ListBoxRow::new();
+            let hbox = gtk4::Box::builder()
+                .spacing(8)
+                .margin_start(4)
+                .margin_end(4)
+                .margin_top(2)
+                .margin_bottom(2)
+                .build();
+            let img = gtk4::Image::from_gicon(&icon_for_entry(&entry));
+            img.set_pixel_size(18);
+            let lbl = gtk4::Label::builder()
+                .label(&entry.name)
+                .xalign(0.0)
+                .hexpand(true)
+                .ellipsize(pango::EllipsizeMode::End)
+                .build();
+            hbox.append(&img);
+            hbox.append(&lbl);
+            if entry.is_dir {
+                let chev = gtk4::Image::builder()
+                    .icon_name("go-next-symbolic")
+                    .pixel_size(12)
+                    .css_classes(["miller-chevron"])
+                    .build();
+                hbox.append(&chev);
+            }
+            row.set_child(Some(&hbox));
+            unsafe { row.set_data("entry", entry.clone()) };
+
+            let e_drag = entry.clone();
+            attach_drag_source(&row, move || Some(vec![e_drag.clone()]));
+            if entry.is_dir {
+                let d_path = entry.path.clone();
+                attach_row_drop_target(&row, move || Some(d_path.clone()), self.callbacks.on_drop.clone());
+            }
+
+            let g_ctx = gtk4::GestureClick::builder().button(3).build();
+            let row_c = row.clone();
+            let lb_c = lb.clone();
+            let ms = self.miller_selected.clone();
+            let cb_menu = self.callbacks.on_context_menu.clone();
+            let st_ref = self.stack.clone();
+            let e_ctx = entry.clone();
+            g_ctx.connect_pressed(move |gesture, _, x, y| {
+                gesture.set_state(gtk4::EventSequenceState::Claimed);
+                lb_c.select_row(Some(&row_c));
+                *ms.borrow_mut() = Some(e_ctx.clone());
+                if let Some(pt) = row_c.compute_point(&st_ref, &gtk4::graphene::Point::new(x as f32, y as f32)) {
+                    cb_menu(pt.x() as f64, pt.y() as f64, true);
+                } else {
+                    cb_menu(x, y, true);
+                }
+            });
+            row.add_controller(g_ctx);
+            lb.append(&row);
+        }
+
+        let cb_act = self.callbacks.on_activate.clone();
+        lb.connect_row_activated(move |_, row| {
+            let entry = unsafe { row.data::<FileEntry>("entry").map(|p| p.as_ref().clone()) };
+            if let Some(e) = entry {
+                if !e.is_dir {
+                    cb_act(&e);
+                }
+            }
+        });
+
+        let sw = gtk4::ScrolledWindow::builder()
+            .child(&lb)
+            .vexpand(true)
+            .hscrollbar_policy(gtk4::PolicyType::Never)
+            .build();
+        col_box.append(&sw);
+        self.miller_chain.append(&col_box);
+
+        let views_weak = Rc::downgrade(self);
+        let col_ref = col_box.clone();
+        lb.connect_row_selected(move |_, opt_row| {
+            let Some(views) = views_weak.upgrade() else { return };
+            // Truncate columns to the right of col_ref
+            let mut found = false;
+            let mut to_remove = Vec::new();
+            let mut ch = views.miller_chain.first_child();
+            while let Some(w) = ch {
+                let nxt = w.next_sibling();
+                if found {
+                    to_remove.push(w);
+                } else if w == col_ref.clone().upcast::<gtk4::Widget>() {
+                    found = true;
+                }
+                ch = nxt;
+            }
+            for w in to_remove {
+                views.miller_chain.remove(&w);
+            }
+
+            let Some(row) = opt_row else {
+                *views.miller_selected.borrow_mut() = None;
+                return;
+            };
+            let entry = unsafe { row.data::<FileEntry>("entry").map(|p| p.as_ref().clone()) };
+            let Some(entry) = entry else { return };
+            *views.miller_selected.borrow_mut() = Some(entry.clone());
+            (views.callbacks.on_selection_changed)();
+
+            if entry.is_dir {
+                views.append_miller_column(&entry.path);
+                (views.callbacks.on_columns_nav)(entry.path.clone());
+            } else {
+                views.append_miller_preview(&entry);
+            }
+        });
+    }
+
+    fn append_miller_preview(&self, entry: &FileEntry) {
+        let pbox = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(10)
+            .margin_top(24)
+            .margin_bottom(16)
+            .margin_start(18)
+            .margin_end(18)
+            .width_request(250)
+            .build();
+        if entry.content_type.starts_with("image/") && entry.path.is_file() {
+            let pic = gtk4::Picture::builder()
+                .can_shrink(true)
+                .content_fit(gtk4::ContentFit::Contain)
+                .height_request(160)
+                .build();
+            pic.set_file(Some(&gio::File::for_path(&entry.path)));
+            pbox.append(&pic);
+        } else {
+            let img = gtk4::Image::from_gicon(&icon_for_entry(entry));
+            img.set_pixel_size(72);
+            pbox.append(&img);
+        }
+        pbox.append(
+            &gtk4::Label::builder()
+                .label(&entry.name)
+                .css_classes(["heading"])
+                .wrap(true)
+                .justify(gtk4::Justification::Center)
+                .build(),
+        );
+        let mut meta = vec![format!("Rozmiar: {}", human_size(entry.size))];
+        if !entry.content_type.is_empty() {
+            meta.push(format!("Typ: {}", entry.content_type));
+        }
+        if entry.mtime > 0 {
+            meta.push(format!("Zmodyfikowano: {}", format_date(entry.mtime)));
+        }
+        pbox.append(
+            &gtk4::Label::builder()
+                .label(&meta.join("\n"))
+                .css_classes(["dim-label", "caption"])
+                .justify(gtk4::Justification::Center)
+                .wrap(true)
+                .build(),
+        );
+        let open_btn = gtk4::Button::builder()
+            .label("Otwórz")
+            .css_classes(["pill"])
+            .halign(gtk4::Align::Center)
+            .margin_top(6)
+            .build();
+        let cb = self.callbacks.on_activate.clone();
+        let e_c = entry.clone();
+        open_btn.connect_clicked(move |_| cb(&e_c));
+        pbox.append(&open_btn);
+        self.miller_chain.append(&pbox);
+    }
+}
+
+fn selected_entries_from(sel: &gtk4::MultiSelection, store: &gio::ListStore) -> Vec<FileEntry> {
+    let mut out = Vec::new();
+    let bits = sel.selection();
+    let n = store.n_items();
+    for i in 0..n {
+        if bits.contains(i) {
+            if let Some(obj) = store.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                out.push(obj.borrow::<FileEntry>().clone());
+            }
+        }
+    }
+    out
+}

@@ -1,0 +1,41 @@
+# Maintainer: CrystalDE Team
+pkgname=lfiles
+pkgver=2.1.0
+pkgrel=1
+pkgdesc="GTK4 / Libadwaita file manager for CrystalDE (fork of Odysseus)"
+arch=('any')
+url="https://github.com/ToFpon/Odysseus"
+license=('GPL-3.0-or-later')
+depends=(
+  'gtk4'
+  'libadwaita'
+)
+makedepends=(
+  'cargo'
+)
+
+build() {
+  cd "$startdir/../.."
+  cargo build --release --locked
+}
+
+package() {
+  cd "$startdir/../.."
+
+  install -d "$pkgdir/usr/share/lfiles"
+  cp -r data "$pkgdir/usr/share/lfiles/"
+  install -Dm755 target/release/lfiles "$pkgdir/usr/bin/lfiles"
+
+  install -Dm644 data/dev.crystalde.LFiles.desktop \
+    "$pkgdir/usr/share/applications/dev.crystalde.LFiles.desktop"
+  install -Dm644 data/dev.crystalde.LFiles.metainfo.xml \
+    "$pkgdir/usr/share/metainfo/dev.crystalde.LFiles.metainfo.xml"
+  install -Dm644 data/icons/hicolor/scalable/apps/dev.crystalde.LFiles.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/dev.crystalde.LFiles.svg"
+
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/dbus-1/services/dev.crystalde.LFiles.service" <<'EOF'
+[D-BUS Service]
+Name=dev.crystalde.LFiles
+Exec=/usr/bin/lfiles --gapplication-service
+EOF
+}

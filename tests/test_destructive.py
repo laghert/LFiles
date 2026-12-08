@@ -19,8 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from gi.repository import Gio  # noqa: E402
 
-from odysseus.backend import fileops, fsinfo  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
+from lfiles.backend import fileops, fsinfo  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
 
 
 def run(func):
@@ -543,7 +543,7 @@ class ConcurrentArchiveTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def _race(self, fmt):
-        from odysseus.backend import archive
+        from lfiles.backend import archive
         out = os.path.join(self.d, "sauvegarde." + fmt)
         barrier = threading.Barrier(2, timeout=5)
         real = os.path.lexists
@@ -606,8 +606,8 @@ class KilledTest(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         prog = ("import os, signal, sys\n"
                 f"sys.path.insert(0, {root!r})\n"
-                "from odysseus.backend import fileops, archive\n"
-                "from odysseus.backend.engine import Job\n"
+                "from lfiles.backend import fileops, archive\n"
+                "from lfiles.backend.engine import Job\n"
                 "def die(*a, **k):\n    os.kill(os.getpid(), signal.SIGKILL)\n" + code)
         r = subprocess.run([sys.executable, "-c", prog], capture_output=True, timeout=120)
         self.assertEqual(r.returncode, -signal.SIGKILL, r.stderr.decode()[-500:])
@@ -705,7 +705,7 @@ class PowerLossOrderTest(unittest.TestCase):
         self.assertEqual(self.events, (["flush"] + ["suppression"] * 64) * 2 + ["flush"] + ["suppression"] * 22)
 
     def test_compress_delete_after_flushes_first(self):
-        from odysseus.backend import archive
+        from lfiles.backend import archive
         src = os.path.join(self.d, "doc.txt")
         write(src, "contenu")
         real = archive._remove_sources
@@ -721,7 +721,7 @@ class PowerLossOrderTest(unittest.TestCase):
             self.assertFalse(os.path.exists(src))
 
     def test_extract_delete_archive_after_flushes_first(self):
-        from odysseus.backend import archive
+        from lfiles.backend import archive
         src = os.path.join(self.d, "doc.txt")
         write(src, "contenu")
         arch = run(lambda j: archive.create(j, [src], os.path.join(self.d, "a.zip"),

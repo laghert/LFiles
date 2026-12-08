@@ -1,0 +1,602 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: LFiles 2.1.0\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+msgid "Ouvrir une nouvelle fenêtre"
+msgstr "Otwórz nowe okno"
+
+msgid "Ouvrir en double panneau"
+msgstr "Otwórz w widoku dwupanelowym"
+
+msgid "Nouvelle fenêtre"
+msgstr "Nowe okno"
+
+msgid "Nouvel onglet"
+msgstr "Nowa karta"
+
+msgid "Annuler la dernière opération"
+msgstr "Cofnij ostatnią operację"
+
+msgid "Rétablir"
+msgstr "Ponów"
+
+msgid "Afficher les fichiers cachés"
+msgstr "Pokaż ukryte pliki"
+
+msgid "Préférences"
+msgstr "Preferencje"
+
+msgid "Raccourcis clavier"
+msgstr "Skróty klawiszowe"
+
+msgid "À propos de LFiles"
+msgstr "O programie LFiles"
+
+msgid "Liste"
+msgstr "Lista"
+
+msgid "Grille"
+msgstr "Siatka"
+
+msgid "Colonnes"
+msgstr "Kolumny"
+
+msgid "Trier"
+msgstr "Sortuj"
+
+msgid "Nom"
+msgstr "Nazwa"
+
+msgid "Taille"
+msgstr "Rozmiar"
+
+msgid "Type"
+msgstr "Typ"
+
+msgid "Date de modification"
+msgstr "Data modyfikacji"
+
+msgid "Durée"
+msgstr "Czas trwania"
+
+msgid "Ordre inverse"
+msgstr "Odwróć kolejność"
+
+msgid "Colonnes visibles…"
+msgstr "Widoczne kolumny…"
+
+msgid "Agrandir les icônes"
+msgstr "Powiększ ikony"
+
+msgid "Réduire les icônes"
+msgstr "Pomniejsz ikony"
+
+msgid "Taille par défaut"
+msgstr "Domyślny rozmiar"
+
+msgid "Ouvrir"
+msgstr "Otwórz"
+
+msgid "Ouvrir avec {0}"
+msgstr "Otwórz za pomocą {0}"
+
+msgid "Ouvrir avec…"
+msgstr "Otwórz za pomocą…"
+
+msgid "Exécuter comme un programme"
+msgstr "Uruchom jako program"
+
+msgid "Ouvrir dans un nouvel onglet"
+msgstr "Otwórz w nowej karcie"
+
+msgid "Ouvrir dans une nouvelle fenêtre"
+msgstr "Otwórz w nowym oknie"
+
+msgid "Ouvrir dans l'autre panneau"
+msgstr "Otwórz w drugim panelu"
+
+msgid "Ouvrir l'emplacement de l'élément"
+msgstr "Otwórz lokalizację elementu"
+
+msgid "Ouvrir dans un terminal"
+msgstr "Otwórz w terminalu"
+
+msgid "Ouvrir en tant qu'administrateur"
+msgstr "Otwórz jako administrator"
+
+msgid "Couper"
+msgstr "Wytnij"
+
+msgid "Copier"
+msgstr "Kopiuj"
+
+msgid "Coller"
+msgstr "Wklej"
+
+msgid "Coller dans le dossier"
+msgstr "Wklej do folderu"
+
+msgid "Déplacer vers…"
+msgstr "Przenieś do…"
+
+msgid "Copier vers…"
+msgstr "Kopiuj do…"
+
+msgid "Copier vers l'autre panneau"
+msgstr "Kopiuj do drugiego panelu"
+
+msgid "Déplacer vers l'autre panneau"
+msgstr "Przenieś do drugiego panelu"
+
+msgid "Renommer…"
+msgstr "Zmień nazwę…"
+
+msgid "Créer un lien"
+msgstr "Utwórz dowiązanie"
+
+msgid "Extraire ici"
+msgstr "Wypakuj tutaj"
+
+msgid "Extraire vers…"
+msgstr "Wypakuj do…"
+
+msgid "Parcourir l'archive"
+msgstr "Przeglądaj archiwum"
+
+msgid "Compresser…"
+msgstr "Kompresuj…"
+
+msgid "Courriel…"
+msgstr "Wyślij e-mailem…"
+
+msgid "Options de partage…"
+msgstr "Opcje udostępniania…"
+
+msgid "Marquer comme favori"
+msgstr "Dodaj do ulubionych"
+
+msgid "Démarquer"
+msgstr "Usuń z ulubionych"
+
+msgid "Mettre à la corbeille"
+msgstr "Przenieś do kosza"
+
+msgid "Supprimer définitivement"
+msgstr "Usuń trwale"
+
+msgid "Restaurer"
+msgstr "Przywróć"
+
+msgid "Vider la corbeille…"
+msgstr "Opróżnij kosz…"
+
+msgid "Propriétés"
+msgstr "Właściwości"
+
+msgid "Nouveau dossier…"
+msgstr "Nowy folder…"
+
+msgid "Nouveau document"
+msgstr "Nowy dokument"
+
+msgid "Actualiser"
+msgstr "Odśwież"
+
+msgid "Ajouter aux signets"
+msgstr "Dodaj do zakładek"
+
+msgid "Saisir l'emplacement"
+msgstr "Wpisz ścieżkę"
+
+msgid "Copier l'emplacement"
+msgstr "Kopiuj ścieżkę"
+
+msgid "Tout sélectionner"
+msgstr "Zaznacz wszystko"
+
+msgid "Rechercher dans les fichiers…"
+msgstr "Szukaj w plikach…"
+
+msgid "Double panneau"
+msgstr "Podwójny panel"
+
+msgid "Fonctionnalités"
+msgstr "Funkcje"
+
+msgid "Général"
+msgstr "Ogólne"
+
+msgid "Apparence"
+msgstr "Wygląd"
+
+msgid "Thème"
+msgstr "Motyw"
+
+msgid "Suivre le système"
+msgstr "Zgodnie z systemem"
+
+msgid "Clair"
+msgstr "Jasny"
+
+msgid "Sombre"
+msgstr "Ciemny"
+
+msgid "Langue"
+msgstr "Język"
+
+msgid "Langue du système"
+msgstr "Język systemu"
+
+msgid "Prend effet au prochain démarrage de LFiles"
+msgstr "Zmiana nastąpi po ponownym uruchomieniu LFiles"
+
+msgid "Redémarrez LFiles pour changer de langue"
+msgstr "Uruchom ponownie LFiles, aby zmienić język"
+
+msgid "Affichage des dossiers"
+msgstr "Wyświetlanie folderów"
+
+msgid "Vue par défaut"
+msgstr "Widok domyślny"
+
+msgid "Ouvrir LFiles sur"
+msgstr "Uruchamiaj LFiles w"
+
+msgid "Dossier personnel"
+msgstr "Katalog domowy"
+
+msgid "Dernier emplacement"
+msgstr "Ostatnia lokalizacja"
+
+msgid "Dossier choisi"
+msgstr "Wybrany folder"
+
+msgid "Dossier d'ouverture"
+msgstr "Folder startowy"
+
+msgid "Aucun dossier choisi"
+msgstr "Nie wybrano folderu"
+
+msgid "Gestionnaire de fichiers par défaut"
+msgstr "Domyślny menedżer plików"
+
+msgid "Menu principal (F10)"
+msgstr "Menu główne (F10)"
+
+msgid "Opérations sur les fichiers"
+msgstr "Operacje na plikach"
+
+msgid "Opérations en cours"
+msgstr "Operacje w toku"
+
+msgid "Tâches"
+msgstr "Zadania"
+
+msgid "Aucune tâche"
+msgstr "Brak zadań"
+
+msgid "Dossier vide"
+msgstr "Pusty folder"
+
+msgid "La corbeille est vide"
+msgstr "Kosz jest pusty"
+
+msgid "Aucun résultat"
+msgstr "Brak wyników"
+
+msgid "Accès impossible"
+msgstr "Brak dostępu"
+
+msgid "Composants"
+msgstr "Komponenty"
+
+msgid "Archives"
+msgstr "Archiwa"
+
+msgid "Outils PDF"
+msgstr "Narzędzia PDF"
+
+msgid "Images"
+msgstr "Obrazy"
+
+msgid "Redimensionner…"
+msgstr "Zmień rozmiar…"
+
+msgid "Annuler"
+msgstr "Anuluj"
+
+msgid "Fermer"
+msgstr "Zamknij"
+
+msgid "Chemin copié"
+msgstr "Skopiowano ścieżkę"
+
+msgid "Emplacement copié"
+msgstr "Skopiowano lokalizację"
+
+msgid "Favoris"
+msgstr "Ulubione"
+
+msgid "Récents"
+msgstr "Ostatnie"
+
+msgid "Corbeille"
+msgstr "Kosz"
+
+msgid "Réseau"
+msgstr "Sieć"
+
+msgid "Autres emplacements"
+msgstr "Inne lokalizacje"
+
+msgid "Ce PC"
+msgstr "Ten komputer"
+
+msgid "Barre latérale (Ctrl+F9)"
+msgstr "Pasek boczny (Ctrl+F9)"
+
+msgid "Précédent (Alt+←)"
+msgstr "Wstecz (Alt+←)"
+
+msgid "Suivant (Alt+→)"
+msgstr "Dalej (Alt+→)"
+
+msgid "Vue en colonnes (F9)"
+msgstr "Widok kolumn (F9)"
+
+msgid "Double panneau (F3)"
+msgstr "Podwójny panel (F3)"
+
+msgid "Aperçu (F4)"
+msgstr "Podgląd (F4)"
+
+msgid "Rechercher (Ctrl+F)"
+msgstr "Szukaj (Ctrl+F)"
+
+msgid "Changer de vue"
+msgstr "Zmień widok"
+
+msgid "Options d'affichage"
+msgstr "Opcje widoku"
+
+msgid "Rechercher dans ce dossier…"
+msgstr "Szukaj w tym folderze…"
+
+msgid "Sous-dossiers"
+msgstr "Podfoldery"
+
+msgid "Chercher aussi dans les sous-dossiers"
+msgstr "Szukaj także w podfolderach"
+
+msgid "Rechercher dans le contenu des fichiers (F8)"
+msgstr "Szukaj w zawartości plików (F8)"
+
+msgid "Emplacements"
+msgstr "Miejsca"
+
+msgid "Signets"
+msgstr "Zakładki"
+
+msgid "Périphériques"
+msgstr "Urządzenia"
+
+msgid "Bureau"
+msgstr "Pulpit"
+
+msgid "Documents"
+msgstr "Dokumenty"
+
+msgid "Téléchargements"
+msgstr "Pobrane"
+
+msgid "Musique"
+msgstr "Muzyka"
+
+msgid "Images"
+msgstr "Obrazy"
+
+msgid "Vidéos"
+msgstr "Wideo"
+
+msgid "Modèles"
+msgstr "Szablony"
+
+msgid "Public"
+msgstr "Publiczny"
+
+msgid "Dossier"
+msgstr "Folder"
+
+msgid "Fichier"
+msgstr "Plik"
+
+msgid "Permissions"
+msgstr "Uprawnienia"
+
+msgid "Propriétaire"
+msgstr "Właściciel"
+
+msgid "Couleur du dossier"
+msgstr "Kolor folderu"
+
+msgid "Par défaut"
+msgstr "Domyślny"
+
+msgid "Copier dans l'autre panneau"
+msgstr "Kopiuj do drugiego panelu"
+
+msgid "Déplacer dans l'autre panneau"
+msgstr "Przenieś do drugiego panelu"
+
+msgid "Éjecter"
+msgstr "Wysuń"
+
+msgid "Démonter"
+msgstr "Odmontuj"
+
+msgid "Monter"
+msgstr "Zamontuj"
+
+msgid "Afficher"
+msgstr "Pokaż"
+
+msgid "Masquer"
+msgstr "Ukryj"
+
+msgid "Enregistrer"
+msgstr "Zapisz"
+
+msgid "Supprimer"
+msgstr "Usuń"
+
+msgid "Remplacer"
+msgstr "Zastąp"
+
+msgid "Ignorer"
+msgstr "Pomiń"
+
+msgid "Fusionner"
+msgstr "Scal"
+
+msgid "Garder les deux"
+msgstr "Zachowaj oba"
+
+msgid "Appliquer à tous les conflits"
+msgstr "Zastosuj do wszystkich konfliktów"
+
+msgid "Chargement…"
+msgstr "Ładowanie…"
+
+msgid "Préparation…"
+msgstr "Przygotowywanie…"
+
+msgid "Copie"
+msgstr "Kopiowanie"
+
+msgid "Déplacement"
+msgstr "Przenoszenie"
+
+msgid "Suppression"
+msgstr "Usuwanie"
+
+msgid "Extraction"
+msgstr "Wypakowywanie"
+
+msgid "Compression"
+msgstr "Kompresja"
+
+msgid "Tout effacer"
+msgstr "Wyczyść wszystko"
+
+msgid "Effacer"
+msgstr "Wyczyść"
+
+msgid "Continuer"
+msgstr "Kontynuuj"
+
+msgid "Quitter"
+msgstr "Zakończ"
+
+msgid "Des opérations sont en cours"
+msgstr "Trwają operacje"
+
+msgid "Quitter maintenant les annulera."
+msgstr "Zamknięcie teraz anuluje bieżące operacje."
+
+msgid "Calcul de l'empreinte…"
+msgstr "Obliczanie sumy kontrolnej…"
+
+msgid "Vérifier l'empreinte…"
+msgstr "Sprawdź sumę kontrolną…"
+
+msgid "Convertir…"
+msgstr "Konwertuj…"
+
+msgid "Pivoter…"
+msgstr "Obróć…"
+
+msgid "Compresser le PDF…"
+msgstr "Kompresuj PDF…"
+
+msgid "Fusionner des PDF…"
+msgstr "Scal PDF…"
+
+msgid "Ajouter un filigrane…"
+msgstr "Dodaj znak wodny…"
+
+msgid "Extraire l'audio…"
+msgstr "Wyodrębnij audio…"
+
+msgid "Modifier les étiquettes…"
+msgstr "Edytuj tagi…"
+
+msgid "Liste de lecture"
+msgstr "Lista odtwarzania"
+
+msgid "Comportement"
+msgstr "Zachowanie"
+
+msgid "Ouverture par simple clic"
+msgstr "Otwieranie pojedynczym kliknięciem"
+
+msgid "Miniatures"
+msgstr "Miniatury"
+
+msgid "Toujours"
+msgstr "Zawsze"
+
+msgid "Fichiers locaux seulement"
+msgstr "Tylko pliki lokalne"
+
+msgid "Jamais"
+msgstr "Nigdy"
+
+msgid "Barre latérale"
+msgstr "Pasek boczny"
+
+msgid "Afficher « Ce PC »"
+msgstr "Pokaż „Ten komputer”"
+
+msgid "Afficher « Bureau »"
+msgstr "Pokaż „Pulpit”"
+
+msgid "Afficher le nombre d'éléments de la corbeille"
+msgstr "Pokaż liczbę elementów w koszu"
+
+msgid "Terminer"
+msgstr "Zakończ"
+
+msgid "Valider"
+msgstr "Zatwierdź"
+
+msgid "Rechercher"
+msgstr "Szukaj"
+
+msgid "Nom du dossier"
+msgstr "Nazwa folderu"
+
+msgid "Créer"
+msgstr "Utwórz"
+
+msgid "Renommer"
+msgstr "Zmień nazwę"
+
+msgid "Nouveau nom"
+msgstr "Nowa nazwa"
+
+msgid "{0} élément"
+msgid_plural "{0} éléments"
+msgstr[0] "{0} element"
+msgstr[1] "{0} elementy"
+msgstr[2] "{0} elementów"
+
+msgid "{0} élément sélectionné"
+msgid_plural "{0} éléments sélectionnés"
+msgstr[0] "{0} zaznaczony element"
+msgstr[1] "{0} zaznaczone elementy"
+msgstr[2] "{0} zaznaczonych elementów"

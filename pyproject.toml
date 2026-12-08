@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lfiles"
+version = "2.1.0"
+description = "LFiles — GTK4 / Libadwaita file manager for CrystalDE (fork of Odysseus)"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.11"
+dependencies = [
+    "PyGObject>=3.46",
+]
+
+[project.scripts]
+lfiles = "lfiles.app:main"
+
+[tool.setuptools.packages.find]
+include = ["lfiles*"]

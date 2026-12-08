@@ -7,8 +7,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from odysseus.backend import pdf  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
+from lfiles.backend import pdf  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
 
 try:
     import cairo
@@ -80,7 +80,7 @@ class PdfTest(unittest.TestCase):
         """Fichiers produits avec les droits d'un fichier ordinaire (mkstemp crée en 0600), et un
         original modifié sur place garde les siens."""
         import stat
-        from odysseus.backend.engine import UMASK
+        from lfiles.backend.engine import UMASK
         out = os.path.join(self.d, "m.pdf")
         run(lambda j: pdf.merge(j, [(self.a, ""), (self.b, "")], out))
         self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o666 & ~UMASK)

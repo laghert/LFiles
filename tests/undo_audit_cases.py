@@ -26,9 +26,9 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from odysseus.backend import fileops  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
-from odysseus.ui import actions_files as af  # noqa: E402
+from lfiles.backend import fileops  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
+from lfiles.ui import actions_files as af  # noqa: E402
 
 GVFSD = None
 LOG: list = []

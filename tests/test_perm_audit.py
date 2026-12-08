@@ -10,7 +10,7 @@ import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from odysseus.ui import properties  # noqa: E402
+from lfiles.ui import properties  # noqa: E402
 
 JOB = types.SimpleNamespace(check_cancel=lambda: None, progress=lambda *a: None)
 

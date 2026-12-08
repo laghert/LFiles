@@ -19,7 +19,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Graphene", "1.0")
 from gi.repository import Adw, GLib, Graphene, Gtk  # noqa: E402
 
-from odysseus.app import OdysseusApp  # noqa: E402
+from lfiles.app import OdysseusApp  # noqa: E402
 
 out = sys.argv[1]
 args = [a for a in sys.argv[2:] if not a.startswith("--")]
@@ -84,8 +84,8 @@ def on_ready(win):
         if "rename" in opts:
             # renommage multiple : modèle rempli (« {num2} » : la balise de numérotation 01, 02, 03…)
             def fill():
-                from odysseus.backend import batchrename as br
-                from odysseus.ui.batch_rename import BatchRenameDialog
+                from lfiles.backend import batchrename as br
+                from lfiles.ui.batch_rename import BatchRenameDialog
                 for d in Gtk.Window.list_toplevels():
                     if isinstance(d, BatchRenameDialog):
                         d.name_entry.set_text(opts["rename"].format(num2=br.tag_text("num2")))
@@ -93,7 +93,7 @@ def on_ready(win):
             GLib.timeout_add(700, fill)
         if "search" in opts:
             # recherche dans le contenu (fenêtre à part) : remplie, lancée, et c'est elle qu'on capture
-            from odysseus.ui.search_dialog import ContentSearchWindow
+            from lfiles.ui.search_dialog import ContentSearchWindow
             sw = ContentSearchWindow(win, win.pane.current_dir())
             sw.set_default_size(*(int(v) for v in opts.get("size", "1280x780").split("x")))
             if "replace" in opts:
@@ -104,7 +104,7 @@ def on_ready(win):
             app._target = sw
             GLib.timeout_add(300, lambda: (sw.start(), False)[1])
         if "prefs" in opts:
-            from odysseus.ui.dialogs import PreferencesDialog
+            from lfiles.ui.dialogs import PreferencesDialog
             d = PreferencesDialog()
             if opts["prefs"]:
                 d.set_visible_page_name(opts["prefs"])

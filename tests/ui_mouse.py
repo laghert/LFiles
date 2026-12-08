@@ -81,7 +81,7 @@ import time  # noqa: E402
 
 from gi.repository import Graphene, GLib, Gtk  # noqa: E402
 
-from odysseus.app import OdysseusApp  # noqa: E402
+from lfiles.app import OdysseusApp  # noqa: E402
 
 app = OdysseusApp()
 failed = []
@@ -205,7 +205,7 @@ def steps(win):
     yield
     check(not any(x.has_css_class("drop-hover") for x in win.all_panes()), "pas de cadre de dépôt resté affiché")
     # barre latérale : s'attarder sur « Dossier personnel » l'ouvre, on dépose dedans
-    from odysseus.i18n import tr as _tr
+    from lfiles.i18n import tr as _tr
     drag_hold(label_point(win, p, "f4"), label_point(win, win.sidebar, _tr("Dossier personnel")), 1.2,
               lambda: screen_point(win, p, p.get_width() / 2, p.get_height() / 2))
     for _ in range(6):
@@ -214,7 +214,7 @@ def steps(win):
     check(p.location == home and os.path.exists(os.path.join(home, "f4")),
           f"barre latérale : s'attarder sur un emplacement l'ouvre ({p.location})")
     # réglage coupé : le dossier survolé ne s'ouvre plus, le dépôt se fait dessus
-    from odysseus.settings import settings as _settings
+    from lfiles.settings import settings as _settings
     _settings["dnd_hover_open"] = False
     p.open(os.path.join(D, "un"))
     yield
@@ -289,7 +289,7 @@ def steps(win):
     yield
 
     # taper pour aller au fichier (réglage) : la liste reste entière, l'élément est sélectionné
-    from odysseus.settings import settings as _st
+    from lfiles.settings import settings as _st
     p.open(os.path.join(D, "taper"))
     yield
     yield
@@ -361,7 +361,7 @@ def steps(win):
           f"« fa » puis flèche bas : l'élément suivant ({found} → {sel()}), sans champ de recherche")
     # « / » ouvert par un clic dans Autres emplacements : le focus restait sur la ligne cliquée
     # (invisible), Entrée la réactivait au lieu d'ouvrir l'élément trouvé
-    from odysseus.ui.pane import OTHER_URI
+    from lfiles.ui.pane import OTHER_URI
     p.open(OTHER_URI)
     yield
     yield
@@ -521,7 +521,7 @@ def steps(win):
         check(p.view_mode == "list", f"[cz] Ctrl+é (touche 0) : vue inchangée ({p.view_mode})")
     subprocess.run(["setxkbmap", "us"], capture_output=True)
     # Ctrl + molette : zoom de la liste puis de la grille, comme Nautilus ; sans Ctrl, ça défile
-    from odysseus.settings import settings
+    from lfiles.settings import settings
     p.open(D)
     yield
     win.activate_action("win.view-mode", GLib.Variant.new_string("list"))
@@ -610,7 +610,7 @@ def steps(win):
     img = os.path.join(D, "photo.png")
     surf = cairo.ImageSurface(cairo.FORMAT_RGB24, 400, 300)
     surf.write_to_png(img)
-    from odysseus.ui.annotate import AnnotateWindow
+    from lfiles.ui.annotate import AnnotateWindow
     aw = AnnotateWindow(win, img)
     aw.present()
     yield
@@ -691,7 +691,7 @@ def steps(win):
 def properties_steps(win):
     """Propriétés ouvertes : la fenêtre principale répond encore aux clics (pas modale, comme
     Nautilus 46) ; on peut ouvrir celles d'un autre fichier à côté."""
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.ui.properties import PropertiesDialog
     p = win.pane
     folder = os.path.join(os.environ["HOME"], "etoiles")       # a.txt, b.txt (star_steps)
     p.open(folder)
@@ -720,11 +720,11 @@ def properties_steps(win):
 def star_steps(win):
     """Favoris : un vrai clic sur l'étoile en fin de ligne marque le fichier, un second le démarque
     (le clic ne doit pas être pris par la sélection de la ligne)."""
-    from odysseus.backend import starred
+    from lfiles.backend import starred
     if not starred.available():
         print("favoris : TinySPARQL absent, sauté")
         return
-    from odysseus import features
+    from lfiles import features
     features.set_enabled("starred", True)          # coupé par défaut
     p = win.pane
     folder = os.path.join(os.environ["HOME"], "etoiles")
@@ -768,7 +768,7 @@ def star_steps(win):
 def archive_window_steps(win):
     """Double-clic sur une archive : sa propre fenêtre ; vrai glisser d'un fichier de l'archive vers la
     fenêtre principale (comme Archive Browser vers Nautilus)."""
-    from odysseus.ui.archive_window import ArchiveWindow
+    from lfiles.ui.archive_window import ArchiveWindow
     src = os.path.join(TMP, "arch-src")
     os.makedirs(os.path.join(src, "rep"))
     open(os.path.join(src, "rep", "dedans.txt"), "w").close()

@@ -1,15 +1,29 @@
-/* Odysseus — mise en page. Aucune couleur fixe : tout vient du thème GTK actif
+/* LFiles (CrystalDE) — mise en page. Aucune couleur fixe : tout vient du thème GTK actif
    (Adwaita, couleur d'accentuation du système, ou thème installé dans ~/.config/gtk-4.0). */
 
-/* --- Barre latérale --------------------------------------------- */
+/* Fenêtre CrystalDE : arrondi 18 px, style Libadwaita épuré sans bordure superflue (pixdecor) */
+window.odysseus-window {
+  border-radius: 18px;
+  border: none;
+  outline: none;
+}
+
+/* --- Barre latérale (macOS Finder Vibrancy) ---------------------- */
+.sidebar-pane {
+  background: alpha(currentColor, 0.035);
+  border-right: 1px solid alpha(currentColor, 0.07);
+}
 .sidebar-pane headerbar { background: transparent; box-shadow: none; }
 .sidebar-heading {
   margin: 12px 18px 2px 18px;
-  font-size: 0.78em; font-weight: 700; letter-spacing: 0.06em; opacity: 0.55;
+  font-size: 0.74em; font-weight: 700; letter-spacing: 0.06em; opacity: 0.5;
 }
 .sidebar-separator { margin: 6px 12px; opacity: 0.5; }
 .navigation-sidebar { background: transparent; }
-.navigation-sidebar > row { border-radius: 8px; margin: 1px 8px; min-height: 34px; }
+.navigation-sidebar > row {
+  border-radius: 10px; margin: 1px 8px; min-height: 32px;
+  transition: background-color 150ms ease-out;
+}
 /* nombre d'éléments de la corbeille, comme un compteur de courriels (couleur d'accent du thème) */
 .trash-count { background-color: @accent_bg_color; color: @accent_fg_color; border-radius: 999px;
                padding: 0 7px; min-width: 10px; font-size: smaller; font-weight: bold; }
@@ -20,22 +34,22 @@
 /* --- Barre de chemin (comme Nautilus) ---------------------------- */
 .path-bar { min-height: 34px; }
 .path-crumbs-frame {
-  border-radius: 8px;
+  border-radius: 10px;
   background: alpha(currentColor, 0.08);
   padding: 0 4px;
 }
-.path-bar.compact .path-crumbs-frame { border-radius: 6px; margin: 4px 6px; }
+.path-bar.compact .path-crumbs-frame { border-radius: 8px; margin: 4px 6px; }
 .path-crumbs { min-height: 34px; }
 .path-bar.compact .path-crumbs { min-height: 28px; }
-.path-button { padding: 2px 8px; min-height: 26px; border-radius: 6px; }
+.path-button { padding: 2px 8px; min-height: 26px; border-radius: 8px; }
 .path-button.current { font-weight: 700; }
 .path-sep { margin: 0 1px; opacity: 0.45; }
-.path-entry { border-radius: 8px; }
+.path-entry { border-radius: 10px; }
 /* Taper pour aller au fichier : ce qui a été tapé, en bas au centre */
 .type-ahead { margin-bottom: 18px; padding: 6px 14px; border-radius: 999px; }
 /* Suggestions sous le champ de chemin, aérées comme celles de Nautilus */
 .path-suggestions { background: transparent; }
-.path-suggestions > row { padding: 7px 10px; border-radius: 6px; }
+.path-suggestions > row { padding: 7px 10px; border-radius: 10px; }
 .path-menu { min-height: 26px; min-width: 26px; padding: 0; border-radius: 6px; }
 .path-menu > button { background: none; box-shadow: none; border-radius: 6px; }
 .path-menu > button:hover { background: alpha(currentColor, 0.07); }
@@ -60,25 +74,41 @@ gridview.file-grid,
    La marge se met sur la vue entière : une marge sur les lignes décale les cellules sans
    réduire leur largeur, et la dernière colonne déborde (dates coupées au bord). */
 columnview.file-view { margin: 0 12px; }
-.file-view > listview > row { border-radius: 6px; }
+.file-view > listview > row { border-radius: 10px; transition: background-color 130ms ease-out; }
+.file-view > listview > row:nth-child(even) { background-color: alpha(currentColor, 0.025); }
+.file-view > listview > row:selected { background-color: alpha(@accent_bg_color, 0.22); }
 .file-view > listview > row > cell { padding: 6px; }
 .file-view > listview > row > cell:first-child { padding-left: 12px; }
 .file-view > listview > row > cell:last-child { padding-right: 12px; }
 .file-view > header > button:first-child { padding-left: 12px; }
 .file-view > header > button:last-child { padding-right: 12px; }
 .file-view.compact > listview > row > cell { padding-top: 8px; padding-bottom: 7px; }
-.file-view > header > button { font-weight: 700; font-size: 0.85em; }
+.file-view > header > button {
+  font-weight: 600; font-size: 0.82em; opacity: 0.75;
+  border-bottom: 1px solid alpha(currentColor, 0.08);
+}
 /* Comme Nautilus : espace sous le dernier élément, la barre d'info du bas ne le cache jamais
    une fois la liste défilée tout en bas */
 columnview.file-view > listview { padding-bottom: 36px; }
 listview.miller-list { padding-bottom: 36px; }
 .numeric { font-feature-settings: "tnum"; }
 
-/* Vue grille : celle de Nautilus 46 (18 px autour, 6 px entre les cases ; GRID_* dans views.py) */
+/* Vue grille : style Finder (pigułka pod ikoną przy zaznaczeniu) */
 .file-grid { padding: 18px 18px 48px; border-spacing: 6px; }
-.file-grid > child { border-radius: 12px; padding: 0; }
+.file-grid > child { border-radius: 10px; padding: 0; transition: background-color 150ms ease-out; }
+.file-grid > child:selected { background: transparent; }
+.file-grid > child:hover .grid-icon-wrap { background: alpha(currentColor, 0.04); }
+.file-grid > child:selected .grid-icon-wrap { background: alpha(currentColor, 0.11); }
+.grid-icon-wrap { border-radius: 10px; padding: 4px; transition: background-color 150ms ease-out; }
+.grid-label-pill {
+  padding: 1px 7px; border-radius: 6px;
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+.file-grid > child:selected .grid-label-pill {
+  background-color: @accent_bg_color; color: @accent_fg_color;
+}
 .grid-cell { padding: 6px; }
-image.thumbnail { border-radius: 4px; }
+image.thumbnail { border-radius: 6px; }
 
 /* Éléments copiés (Ctrl+C) : petite barre verticale de la couleur d'accentuation */
 .copy-mark { min-width: 3px; margin: 2px 0; border-radius: 2px; }
@@ -94,19 +124,18 @@ image.thumbnail { border-radius: 4px; }
 
 /* Déposer */
 .file-pane.drop-hover { box-shadow: inset 0 0 0 3px alpha(@accent_bg_color, 0.6); }
-.drop-row { box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.8); border-radius: 6px; }
+.drop-row { box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.8); border-radius: 10px; }
 .drag-icon { padding: 4px; }
 .drag-count {
   background: @accent_bg_color; color: @accent_fg_color; border-radius: 999px;
   padding: 0 7px; font-weight: 800;
 }
 
-/* Barre d'info (comme Nautilus) : collée au coin bas-droit, bordure du thème en haut et à gauche */
+/* Barre d'info (comme Nautilus) : collée au coin bas-droit */
 .floating-bar {
   padding: 6px 12px; min-height: 18px;
   background-color: @view_bg_color; color: @view_fg_color;
-  border-width: 1px 0 0 1px; border-style: solid; border-color: @borders;
-  border-radius: 8px 0 0 0;
+  border-radius: 10px 0 0 0;
 }
 .floating-bar { transition: opacity 150ms ease-out; }
 .floating-bar.hidden { opacity: 0; }
@@ -139,7 +168,7 @@ statuspage.compact > scrolledwindow > viewport > box { margin: 24px; }
 .preview-panel { border-left: 1px solid alpha(currentColor, 0.1); }
 .preview-title { font-weight: 800; font-size: 1.1em; }
 .preview-text { font-family: monospace; font-size: 0.85em; }
-.preview-image { border-radius: 8px; }
+.preview-image { border-radius: 10px; }
 .info-key { opacity: 0.6; }
 
 /* --- Opérations ----------------------------------------------------- */
@@ -150,7 +179,7 @@ statuspage.compact > scrolledwindow > viewport > box { margin: 24px; }
 .job-row.success image:first-child { color: @success_color; }
 
 /* --- Dialogues ---------------------------------------------------- */
-.dialog-hero { padding: 16px; border-radius: 12px; background: alpha(@accent_bg_color, 0.08); }
+.dialog-hero { padding: 16px; border-radius: 10px; background: alpha(@accent_bg_color, 0.08); }
 .hero-icon { color: @accent_color; }
 .info-hero { padding: 8px 0 4px 0; }
 .command-label { font-size: 0.85em; opacity: 0.85; }
@@ -165,8 +194,8 @@ levelbar.ratio-bar block.filled, levelbar.ratio-bar block.empty { border-radius:
 .diff-new { color: @success_color; }
 .terminal-view { font-family: monospace; font-size: 0.9em; }
 .option-card {
-  border: 1px solid alpha(currentColor, 0.12); border-radius: 11px; padding: 7px 10px 9px 12px;
-  background: alpha(currentColor, 0.025);
+  border-radius: 10px; padding: 7px 10px 9px 12px;
+  background: alpha(currentColor, 0.04);
 }
 .pdf-thumb { border-radius: 4px; box-shadow: 0 1px 3px alpha(black, 0.3); }
 .small-pill { padding: 4px 14px; min-height: 0; }
@@ -179,7 +208,7 @@ levelbar.ratio-bar block.filled, levelbar.ratio-bar block.empty { border-radius:
 /* Page « Ce PC » : tuiles comme l'Explorateur de Windows, couleurs du thème */
 .thispc-content { padding-bottom: 24px; }
 .thispc-flow { margin: 0 12px; }
-.thispc-tile { padding: 10px 12px; border-radius: 8px; min-width: 220px; }
+.thispc-tile { padding: 10px 12px; border-radius: 10px; min-width: 220px; }
 .thispc-tile levelbar { min-width: 120px; }
 .thispc-tile levelbar block { min-height: 6px; border-radius: 3px; }
 .thispc-tile levelbar block.disk-ok { background-color: @accent_bg_color; }
@@ -202,10 +231,114 @@ banner.admin-banner > revealer > widget { background-color: @warning_bg_color; c
 
 /* Fenêtre d'archive (comme Archive Browser) : listes sur le fond de la fenêtre, comme la zone des fichiers */
 .archive-browser listview { background: none; }
-.archive-browser listview > row { padding: 0 8px; margin: 1px 6px; border-radius: 6px; }
+.archive-browser listview > row { padding: 0 8px; margin: 1px 6px; border-radius: 10px; }
 .archive-browser-row { min-height: 30px; }
 .archive-browser-header { padding: 2px 20px 4px 20px; }
 .archive-browser-folder.drop-hover { box-shadow: inset 0 0 0 3px alpha(@accent_bg_color, 0.6); }
 
 /* Étoile des favoris (nautilus-star-cell) : atténuée, nette au survol */
 .nautilus-list-view .star:hover { opacity: 1; }
+
+/* --- macOS Finder: dolny pasek ścieżki, tagi, galeria, Quick Look --- */
+.finder-bottom-bar {
+  min-height: 28px;
+  padding: 3px 14px;
+  border-top: 1px solid alpha(currentColor, 0.08);
+  background: alpha(currentColor, 0.02);
+  font-size: 0.84em;
+}
+.finder-path-btn {
+  padding: 1px 6px;
+  min-height: 22px;
+  border-radius: 6px;
+  font-size: 0.92em;
+}
+.finder-tag-dot {
+  min-width: 10px;
+  min-height: 10px;
+  border-radius: 999px;
+}
+.finder-view-pill > button,
+.finder-view-pill > togglebutton {
+  min-height: 28px;
+  padding: 2px 9px;
+}
+.gallery-strip {
+  border-top: 1px solid alpha(currentColor, 0.08);
+  padding: 8px 12px;
+  background: alpha(currentColor, 0.02);
+}
+.gallery-thumb {
+  border-radius: 8px;
+  padding: 4px;
+  transition: background-color 140ms ease-out;
+}
+.quicklook-window {
+  border-radius: 18px;
+}
+
+/* --- Animacje menu kontekstowych i okien wyskakujących (macOS-like) --- */
+@keyframes lfiles-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lfiles-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+popover > contents {
+  border-radius: 12px;
+}
+
+popover > contents > * {
+  animation: lfiles-pop-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+popover modelbutton {
+  border-radius: 8px;
+  transition: background-color 120ms ease-out;
+}
+
+.lfiles-popup-body {
+  animation: lfiles-dialog-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* --- Custom Context Menu (ikony, brak scrollowania, wyróżnienie akcji) --- */
+.lfiles-ctx-pop > contents {
+  padding: 8px;
+  border-radius: 14px;
+}
+.ctx-row-btn {
+  padding: 5px 10px;
+  min-height: 28px;
+  border-radius: 8px;
+  transition: background-color 120ms ease-out;
+}
+.ctx-highlight {
+  background: alpha(@accent_bg_color, 0.14);
+  color: @accent_color;
+  font-weight: 600;
+}
+.ctx-highlight:hover {
+  background: alpha(@accent_bg_color, 0.24);
+}
+.ctx-color-dot {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 2px;
+  border-radius: 999px;
+}

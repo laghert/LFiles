@@ -43,10 +43,10 @@ def hook(t, v, tb):
 
 sys.excepthook = hook
 
-from odysseus.app import OdysseusApp  # noqa: E402
-from odysseus.ui.jobs import manager  # noqa: E402
-from odysseus.i18n import ntr, tr  # noqa: E402
-from odysseus.settings import settings  # noqa: E402
+from lfiles.app import OdysseusApp  # noqa: E402
+from lfiles.ui.jobs import manager  # noqa: E402
+from lfiles.i18n import ntr, tr  # noqa: E402
+from lfiles.settings import settings  # noqa: E402
 
 D = os.path.join(TMP, "data")
 os.makedirs(os.path.join(D, "dossier A", "sous"))
@@ -248,7 +248,7 @@ def tri(win):
 @step
 def tri_par_dossier(win):
     """Chaque dossier garde son tri, comme dans Nautilus (mêmes métadonnées GVfs)."""
-    from odysseus.backend import folder_sort
+    from lfiles.backend import folder_sort
     p = win.pane
     root = p.location
     sub = os.path.join(root, "dossier A")
@@ -277,7 +277,7 @@ def tri_par_dossier(win):
     sizes = [r.size for r in p.model.items if not r.is_dir]
     check(sizes == sorted(sizes, reverse=True), f"fichiers du plus gros au plus petit ({names[:4]})")
     # menu contextuel du fond : sous-menu « Trier »
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     m = menus._background_menu(win, p)
     labels = []
     for i in range(m.get_n_items()):
@@ -347,7 +347,7 @@ def navigation(win):
 
 @step
 def creation_renommage(win):
-    from odysseus.backend import fileops
+    from lfiles.backend import fileops
     p = win.pane
     path = fileops.make_folder(D, "Nouveau")
     yield pump(0.8)
@@ -403,7 +403,7 @@ def annuler_retablir(win):
 def dossier_bloque(win):
     """Un dossier qui ne répond plus (stat figé sur une clé ou un montage réseau) ne doit pas geler
     l'autre panneau : l'attente du verrou de lecture est plafonnée."""
-    from odysseus.backend import scanner
+    from lfiles.backend import scanner
     gate = threading.Event()
     real = scanner.scan_local
     lent = os.path.join(D, "dossier A")
@@ -441,7 +441,7 @@ def telephone_mtp(win):
     """Téléphone en MTP (Pixel 7 d'un utilisateur : fenêtre figée en entrant dans DCIM) : l'appareil ne traite
     qu'une demande à la fois. Ni surveillance (posée depuis le fil principal, elle attendait derrière le
     comptage de DCIM/Camera) ni comptage des sous-dossiers. Imité : un dossier déclaré « téléphone »."""
-    from odysseus.backend import fsinfo
+    from lfiles.backend import fsinfo
     phone = os.path.join(TMP, "telephone-mtp")
     os.makedirs(os.path.join(phone, "DCIM", "Camera"), exist_ok=True)
     for i in range(3):
@@ -481,7 +481,7 @@ def nas_releve(win):
     partage et GVfs n'a pas de surveillance pour smb : après nos opérations, les dossiers réseau de toutes les
     fenêtres sont relus. Imité : un dossier déclaré « réseau », sa surveillance retirée. Et le glisser vers un
     smb://… ouvert par son URI était refusé au survol (rien ne se passait)."""
-    from odysseus.backend import fsinfo
+    from lfiles.backend import fsinfo
     nas = os.path.join(TMP, "nas-photos")
     os.makedirs(nas, exist_ok=True)
     open(os.path.join(nas, "deja.jpg"), "w").close()
@@ -529,8 +529,8 @@ def partage_gele(win):
     chemins bloque, comme sur un cifs / GVfs mort. Déclarée « réseau » pour le test. Chaque geste doit
     rendre la main tout de suite ; un garde-fou dégèle au bout de 8 s pour ne pas bloquer le test."""
     import signal
-    from odysseus.backend import folder_columns, folder_sort, fsinfo
-    from odysseus.ui import icons
+    from lfiles.backend import folder_columns, folder_sort, fsinfo
+    from lfiles.ui import icons
     if not (shutil.which("mkfs.vfat") and shutil.which("fusefat") and shutil.which("fusermount")):
         log.append("partage gelé : fusefat indisponible, sauté")
         return
@@ -661,7 +661,7 @@ def conflits(win):
 
 @step
 def couleurs(win):
-    from odysseus.backend import folder_colors
+    from lfiles.backend import folder_colors
     p = win.pane
     p.model.select_names(["dossier A"])
     yield pump(0.2)
@@ -679,7 +679,7 @@ def couleurs(win):
 
 @step
 def selection_et_menus(win):
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     p = win.pane
     p.model.select_names(["fichier 3.txt", "doc.pdf"])
     yield pump(0.2)
@@ -705,7 +705,7 @@ def _marks(widget, out):
 
 @step
 def autres_emplacements_et_barre_info(win):
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     p = win.pane
     p.model.select_names(["dossier A", "dossier B"])
     yield pump(0.8)
@@ -738,12 +738,12 @@ def marque_copie(win):
     on = [m for m in _marks(p, []) if m.has_css_class("copied")]
     check(not on, "pas de barre pour les éléments coupés")
     win.clip(False)
-    from odysseus import features
+    from lfiles import features
     features.set_enabled("copy_mark", False)
     yield pump(0.3)
     check(not _marks(p, []), "marque des copies désactivable")
     features.set_enabled("copy_mark", True)
-    from odysseus.ui import clipboard
+    from lfiles.ui import clipboard
     clipboard.state.clear()
 
 
@@ -804,7 +804,7 @@ def archives(win):
 def fenetre_archive(win):
     """Double-clic sur une archive : sa petite fenêtre (comme Archive Browser) — arbre de l'archive à
     gauche, dossier à droite ; glisser (préparé d'avance), extraire vers le dossier de droite."""
-    from odysseus.ui.archive_window import ArchiveWindow
+    from lfiles.ui.archive_window import ArchiveWindow
     app = win.get_application()
     p = win.pane
     p.open(D)
@@ -906,7 +906,7 @@ def fenetre_archive(win):
 def lien_casse(win):
     """Lien dont la cible n'existe pas : « Lien (brisé) », pas d'« Ouvrir avec », et à l'ouverture la
     question de Nautilus (le mettre à la corbeille)."""
-    from odysseus.ui import views
+    from lfiles.ui import views
     folder = tempfile.mkdtemp(dir=D, prefix="liens ")
     os.symlink("/nulle/part/folder-color-revival.py", os.path.join(folder, "casse.py"))
     p = win.pane
@@ -954,8 +954,8 @@ def lien_casse(win):
 def partage_samba(win):
     """Options de partage d'un dossier (Samba, comme nautilus-share) avec le vrai `net usershare`."""
     import shutil as _sh
-    from odysseus.backend import usershare
-    from odysseus.ui import icons, menus, share_dialog
+    from lfiles.backend import usershare
+    from lfiles.ui import icons, menus, share_dialog
     if not _sh.which("net") or subprocess.run(["pgrep", "-x", "smbd"], capture_output=True).returncode:
         print("(Samba absent : étape sautée)")
         return
@@ -1023,9 +1023,9 @@ def partage_samba(win):
 def fonction_bloquee(win):
     """Samba absent (seulement « net », de samba-common-bin, comme sur bien des Zorin) : interrupteur
     grisé et éteint dans Préférences → Fonctionnalités, pas d'« Options de partage… »."""
-    from odysseus import features
-    from odysseus.ui import menus
-    from odysseus.ui.dialogs import PreferencesDialog
+    from lfiles import features
+    from lfiles.ui import menus
+    from lfiles.ui.dialogs import PreferencesDialog
     saved = features.LIBS["lib:smbd"]
     features.LIBS["lib:smbd"] = "/nulle/part/smbd"
     try:
@@ -1079,7 +1079,7 @@ def emblemes_droits(win):
     """Comme Nautilus : cadenas (non modifiable), croix (non lisible), lien — plusieurs à la suite,
     après le nom. Le bac à sable tourne en root (qui a tous les droits) : on se fait passer pour
     l'utilisateur 1000."""
-    from odysseus.ui import icons
+    from lfiles.ui import icons
     folder = tempfile.mkdtemp(dir=D, prefix="droits ")
     for name, mode, owner in (("a moi.txt", 0o644, 1000), ("systeme", 0o755, 0), ("lost+found", 0o700, 0)):
         path = os.path.join(folder, name)
@@ -1141,7 +1141,7 @@ def sommes_de_controle(win):
     publiée → verdict automatique sur la pastille ; clic droit sur SHA256SUMS → « Vérifier les
     sommes de contrôle… » et fenêtre de résultats."""
     import hashlib
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     folder = tempfile.mkdtemp(dir=D, prefix="empreintes ")
     iso = os.path.join(folder, "zorin.iso")
     with open(iso, "wb") as f:
@@ -1215,7 +1215,7 @@ def sommes_de_controle(win):
           f"vérification : fenêtre de résultats ({[r['status'] for r in res[0].results] if res else None})")
     for w in res:
         w.close()
-    from odysseus import features
+    from lfiles import features
     features.set_enabled("checksums", False)
     m = menus.context_menu(win, p, True)
     actions = [m.get_item_link(i, "section").get_item_attribute_value(j, "action").unpack()
@@ -1305,7 +1305,7 @@ def recherche_comme_nautilus(win):
 def signets_doublons_thunar(win):
     """Thunar met souvent les dossiers de l'utilisateur en signets : comme Nautilus, ils ne sont pas
     affichés une seconde fois, et le fichier des signets (partagé avec Thunar) n'est pas touché."""
-    from odysseus.backend import bookmarks
+    from lfiles.backend import bookmarks
     home = os.environ["HOME"]
     docs, projets = os.path.join(home, "Documents"), os.path.join(home, "Projets")
     os.makedirs(docs, exist_ok=True)
@@ -1344,8 +1344,8 @@ def signets_doublons_thunar(win):
 def ce_pc_et_bureau(win):
     """Barre latérale : Bureau et « Ce PC » en option, suivis en direct ; la page « Ce PC »
     montre dossiers et disques, avec l'espace libre lu en asynchrone."""
-    from odysseus.settings import settings
-    from odysseus.ui.sidebar import SidebarRow
+    from lfiles.settings import settings
+    from lfiles.ui.sidebar import SidebarRow
 
     def targets():
         out, row = [], win.sidebar.places_list.get_first_child()
@@ -1393,7 +1393,7 @@ def ce_pc_et_bureau(win):
     check(hasattr(page, "address") and page.address.get_ancestor(type(page)) is page,
           "Ce PC : barre « Se connecter à un serveur »")
     # emplacement réseau découvert (Freebox…) : tuile dans « Emplacements réseau », un clic l'ouvre
-    from odysseus.backend.scanner import Rec
+    from lfiles.backend.scanner import Rec
     rec = Rec("Freebox", None, True)
     rec.uri = "smb://freebox/"
     opened = []
@@ -1418,8 +1418,8 @@ def ce_pc_et_bureau(win):
     check(p.mode == "fs" and p.location == os.path.expanduser("~"), "Ce PC : clic sur un dossier l'ouvre")
     # menu de l'espace vide : « Ouvrir en tant qu'administrateur » (admin:// absent du bac à sable :
     # la fonctionnalité est déclarée disponible le temps du test)
-    from odysseus.ui import menus
-    from odysseus import features
+    from lfiles.ui import menus
+    from lfiles import features
     real = features.available
     features.available = lambda fid: True if fid == "admin" else real(fid)
     try:
@@ -1503,7 +1503,7 @@ def espace_sous_le_dernier(win):
 def extractions_un_seul_toast(win):
     """Plusieurs archives extraites d'un coup : un seul toast à la fin, pas un par archive."""
     import zipfile
-    from odysseus.ui import actions_archives
+    from lfiles.ui import actions_archives
     folder = tempfile.mkdtemp(dir=D, prefix="lot archives ")
     names = [f"archive {i}.zip" for i in range(1, 4)]
     for n in names:
@@ -1571,8 +1571,8 @@ def outils(win):
     app.activate_action("preferences", None)
     yield pump(0.5)
     # onglet Composants : programmes groupés par usage, une commande pour tout ce qui manque
-    from odysseus import features
-    from odysseus.ui.dialogs import PreferencesDialog
+    from lfiles import features
+    from lfiles.ui.dialogs import PreferencesDialog
     real = features.present
     features.present = lambda name: name not in ("qpdf", "lz4") and real(name)
     try:
@@ -1584,7 +1584,7 @@ def outils(win):
     finally:
         features.present = real
     # listes déroulantes : choix longs en entier (libadwaita les abrégeait), coche sur le choix actuel
-    from odysseus.ui.common import combo_row
+    from lfiles.ui.common import combo_row
     cw = Adw.PreferencesWindow(transient_for=win)
     cg = Adw.PreferencesGroup()
     crow = combo_row("Standard-Unterordner", ["Intelligent (bei mehreren Elementen)", "Immer", "Nie"], 0)
@@ -1720,8 +1720,8 @@ def dialogues_fenetres(win):
         yield pump(0.3)
     check(os.path.exists(os.path.join(D, "doc.pdf")), "fermer la confirmation ne supprime rien")
 
-    from odysseus.backend import fileops
-    from odysseus.ui.jobs import ProgressWindow
+    from lfiles.backend import fileops
+    from lfiles.ui.jobs import ProgressWindow
     if win.progress_window is None:
         win.progress_window = ProgressWindow(win)
     pw = win.progress_window
@@ -1744,7 +1744,7 @@ def dialogues_fenetres(win):
     # question (présentée dans le même instant, le gestionnaire de fenêtres gardait une image de la question
     # à moitié repliée par-dessus la liste, vu chez Tof après « Fusionner »)
     import threading
-    from odysseus.ui.jobs import RESHOW_AFTER_QUESTION_MS, manager
+    from lfiles.ui.jobs import RESHOW_AFTER_QUESTION_MS, manager
     gate = threading.Event()
     job = manager.submit("essai", lambda j: gate.wait(20))
     job.file_operation = True
@@ -1814,7 +1814,7 @@ def grille_noms_dans_la_case(win):
 def plusieurs_fichiers_un_lecteur(win):
     """Plusieurs vidéos / morceaux ouverts ensemble : UN seul lancement du lecteur par défaut (VLC…)
     avec tous les fichiers, dans l'ordre naturel des noms ((2) avant (10), pistes 01, 02…)."""
-    from odysseus.ui.common import launch_defaults
+    from lfiles.ui.common import launch_defaults
     log = os.path.join(TMP, "lecteur.log")
     apps = os.path.join(os.environ["XDG_DATA_HOME"], "applications")
     os.makedirs(apps, exist_ok=True)
@@ -1913,7 +1913,7 @@ def application_par_defaut(win):
           "double-clic : l'application par défaut est lancée directement")
     new = [w for w in Gtk.Window.list_toplevels() if w not in before and w.get_visible()]
     check(not new, f"pas de fenêtre « Ouvrir avec… » ({[type(w).__name__ for w in new]})")
-    from odysseus.ui.dialogs import AppChooser
+    from lfiles.ui.dialogs import AppChooser
     ch = AppChooser(win, "image/png", [os.path.join(D, "image.png")])
     row = ch.default_row
     check(row.get_active() and not row.get_sensitive(),
@@ -1923,7 +1923,7 @@ def application_par_defaut(win):
         ch._selected(ch.chooser, others[0])
         check(not row.get_active() and row.get_sensitive(), "autre application → interrupteur éteint et actif")
     ch.destroy()
-    from odysseus.ui.menus import context_menu
+    from lfiles.ui.menus import context_menu
     p.model.select_names(["image.png"])
     m = context_menu(win, p, True)
     first = m.get_item_link(0, "section")
@@ -1935,7 +1935,7 @@ def application_par_defaut(win):
 @step
 def annuler_sans_ecraser(win):
     """Annuler ne doit jamais écraser ni emporter ce qui existait (retours de l'agent de test)."""
-    from odysseus.backend import fileops
+    from lfiles.backend import fileops
     base = os.path.join(D, "annulation")
     os.makedirs(os.path.join(base, "A", "sous"))
     os.makedirs(os.path.join(base, "B", "sous"))
@@ -1973,8 +1973,8 @@ def etiquettes_audio(win):
     des noms, titres différents gardés ; Ctrl+Z remet tout, Rétablir refait."""
     import shutil
     import subprocess
-    from odysseus.backend import tags
-    from odysseus.ui import menus, tag_dialog
+    from lfiles.backend import tags
+    from lfiles.ui import menus, tag_dialog
     if not shutil.which("ffmpeg") or not tags.available():
         print("(étiquettes : ffmpeg ou mutagen absent, étape sautée)")
         return
@@ -2047,8 +2047,8 @@ def metadonnees_photos(win):
     """« Métadonnées des photos… » : la position est signalée puis retirée (auteur changé au passage),
     l'image n'est pas retouchée ; Ctrl+Z remet l'original, Rétablir refait."""
     import subprocess
-    from odysseus.backend import photometa
-    from odysseus.ui import menus, photo_meta_dialog
+    from lfiles.backend import photometa
+    from lfiles.ui import menus, photo_meta_dialog
     if not photometa.available():
         print("(métadonnées des photos : GExiv2 absent, étape sautée)")
         return
@@ -2102,7 +2102,7 @@ def metadonnees_photos(win):
 def proprietes_image(win):
     """Propriétés d'une image : ligne « Propriétés de l'image » en bas, page avec type et dimensions
     (comme l'extension image-properties de Nautilus 46), lue dans un fil."""
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.ui.properties import PropertiesDialog
     d = PropertiesDialog(win, [os.path.join(D, "image.png")])
     d.present(win)
     page = d.nav.find_page("details")
@@ -2140,7 +2140,7 @@ def droits(win):
     """Propriétés : un lien ne change jamais les droits de sa cible ; le bit d'exécution d'une
     catégorie n'est pas ajouté en changeant l'accès d'une autre."""
     import stat
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.ui.properties import PropertiesDialog
     base = os.path.join(D, "droits")
     os.makedirs(base)
     tgt = os.path.join(base, "secret.txt")
@@ -2205,7 +2205,7 @@ def droits(win):
     d = PropertiesDialog(win, [tree])
     d.present(win)
     yield Wait(3, until=lambda: "…" not in d.summary.get_label())
-    from odysseus.backend.engine import human_size
+    from lfiles.backend.engine import human_size
     size = sum(os.lstat(os.path.join(tree, f)).st_size for f in ("a.txt", "sous/b.sh", "lien"))
     want = ntr("{0} élément, de taille {1}", "{0} éléments, totalisant {1}", 4).format("4", human_size(size))
     check(d.summary.get_label() == want, f"résumé sous le nom ({d.summary.get_label()!r})")
@@ -2290,7 +2290,7 @@ def precedent_avec_focus_texte(win):
 def renommage_multiple(win):
     """Plusieurs éléments + F2 : le dialogue « Renommer » de Nautilus (modèle, numérotation, rechercher /
     remplacer, conflits), renommage en une opération, Ctrl+Z / Ctrl+Maj+Z."""
-    from odysseus.backend import batchrename as br
+    from lfiles.backend import batchrename as br
     base = os.path.join(D, "multi")
     os.makedirs(os.path.join(base, "Dossier"))
     for n in ("IMG_2.jpg", "IMG_10.jpg", "IMG_1.jpg", "garde.txt"):
@@ -2361,7 +2361,7 @@ def outils_image(win):
     if not (_sh.which("convert") and _sh.which("identify")):
         print("(outils image : ImageMagick absent, sauté)")
         return
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     base = os.path.join(D, "images")
     os.makedirs(base)
     for n in ("a.png", "b [1].png"):
@@ -2390,7 +2390,7 @@ def outils_image(win):
     yield pump(0.5)
     dlg = [w for w in Gtk.Window.list_toplevels() if w not in before and w.get_visible()]
     check(len(dlg) == 1, "fenêtre « Redimensionner les images »")
-    from odysseus.ui import image_dialog
+    from lfiles.ui import image_dialog
     d = image_dialog._last
     d.scale.set_value(50)
     d.convert.set_enable_expansion(True)
@@ -2479,8 +2479,8 @@ def nouveau_dossier_depuis_le_debut(win):
 def executer_comme_programme(win):
     """Script exécutable : « Exécuter comme un programme » dans le menu, lancé dans un terminal depuis
     son dossier ; pas pour un fichier non exécutable."""
-    import odysseus.ui.actions_files as af
-    from odysseus.ui import menus
+    import lfiles.ui.actions_files as af
+    from lfiles.ui import menus
     base = os.path.join(D, "scripts")
     os.makedirs(base)
     script = os.path.join(base, "mon script.sh")
@@ -2553,7 +2553,7 @@ def executer_comme_programme(win):
 def menu_barre_laterale(win):
     """Menu contextuel de la barre latérale : les entrées n'étaient pas grisées par erreur (actions
     posées sur la liste, menu attaché à la barre) ; ouvrir dans un onglet / une nouvelle fenêtre."""
-    from odysseus.ui.sidebar import SidebarRow
+    from lfiles.ui.sidebar import SidebarRow
     sb = win.sidebar
     row = sb.places_list.get_first_child()
     while row is not None and not (isinstance(row, SidebarRow) and row.target and "://" not in row.target):
@@ -2601,9 +2601,9 @@ def menu_barre_laterale(win):
 def courriel_et_telephone(win):
     """« Courriel… » (xdg-email avec pièces jointes) pour des fichiers ; « Envoyer vers <téléphone> »
     avec GSConnect (faux service D-Bus), comme l'extension de GSConnect pour Nautilus."""
-    import odysseus.ui.actions_files as af
-    from odysseus.backend import gsconnect
-    from odysseus.ui import menus
+    import lfiles.ui.actions_files as af
+    from lfiles.backend import gsconnect
+    from lfiles.ui import menus
     base = os.path.join(D, "envoi")
     os.makedirs(os.path.join(base, "dossier"))
     for n in ("photo.jpg", "notes.txt"):
@@ -2685,8 +2685,8 @@ def apercu_rapide(win):
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         print("- pas de bus de session : test de l'aperçu rapide sauté")
         return
-    from odysseus import features as feat
-    from odysseus.ui import sushi
+    from lfiles import features as feat
+    from lfiles.ui import sushi
     base = os.path.join(D, "apercu")
     os.makedirs(base)
     for n in ("a.txt", "b.txt", "c.txt"):
@@ -2743,8 +2743,8 @@ def apercu_rapide(win):
 def icone_personnalisee(win):
     """Propriétés d'un dossier : icône personnalisée (crayon), retirée (croix) puis « Annuler »,
     enregistrée dans les métadonnées de Nautilus (metadata::custom-icon)."""
-    from odysseus.backend import folder_colors
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.backend import folder_colors
+    from lfiles.ui.properties import PropertiesDialog
     base = os.path.join(D, "icone-perso")
     os.makedirs(os.path.join(base, "Boulot"))
     img = os.path.join(base, "logo.png")
@@ -2775,7 +2775,7 @@ def icone_personnalisee(win):
 def chemin_depuis_le_disque(win):
     """Comme Nautilus : un disque monté commence la barre de chemin (son nom, son icône), au lieu de
     « Zorin OS / mnt / Stockage_Linux »."""
-    from odysseus.ui import pathbar
+    from lfiles.ui import pathbar
     disk = os.path.join(D, "mnt", "Stockage_Linux")
     os.makedirs(os.path.join(disk, "Images"))
     real = pathbar.mount_roots
@@ -2795,7 +2795,7 @@ def chemin_depuis_le_disque(win):
 def focus_une_seule_fois(win):
     """GLib.idle_add(champ.grab_focus) rappelait grab_focus sans fin (il renvoie True) : le texte du
     champ était resélectionné en boucle et chaque lettre remplaçait la précédente (annoter, texte)."""
-    from odysseus.ui.common import focus_later
+    from lfiles.ui.common import focus_later
     e = Gtk.Entry()
     calls = []
     e.grab_focus = lambda: (calls.append(1), True)[1]
@@ -2826,7 +2826,7 @@ def fichier_cache_choisi(win):
 def corbeille_retablir(win):
     """Annuler une mise à la corbeille alors qu'un nouveau fichier a pris le nom (l'original revient en
     « a (2).txt »), puis Rétablir : c'est l'original qui repart, jamais le nouveau."""
-    from odysseus.backend import fileops
+    from lfiles.backend import fileops
     base = os.path.join(D, "retablir")
     os.makedirs(base)
     a = os.path.join(base, "a.txt")
@@ -2855,8 +2855,8 @@ def corbeille_retablir(win):
 def corbeille_colonnes(win):
     """Corbeille comme Nautilus : « Mis à la corbeille le » (les derniers d'abord) et l'emplacement
     d'origine rempli (il restait vide)."""
-    from odysseus.backend import fileops
-    from odysseus.ui import views
+    from lfiles.backend import fileops
+    from lfiles.ui import views
     sub = os.path.join(os.environ["HOME"], "Images", "Captures")
     os.makedirs(sub, exist_ok=True)
     old = os.path.join(sub, "ancienne.png")
@@ -2898,7 +2898,7 @@ def corbeille_colonnes(win):
 def corbeille_relance_gvfs(win):
     """Si trash:/// montre moins d'éléments que les corbeilles n'en contiennent (gvfsd-trash a perdu
     un disque), Odysseus relance gvfsd-trash puis relit la corbeille ; sinon, rien."""
-    from odysseus.backend import trashwatch
+    from lfiles.backend import trashwatch
     calls = []
     real_count, real_restart = trashwatch.expected_count, trashwatch.restart_gvfs_trash
     trashwatch.restart_gvfs_trash = lambda: (calls.append(1), True)[1]
@@ -2928,9 +2928,9 @@ def corbeille_relance_gvfs(win):
 def favoris(win):
     """Favoris comme Nautilus 46 : étoile en fin de ligne, « Marquer comme favori » / « Démarquer »,
     page « Favoris » sous Récents, l'étoile suit un renommage ; désactivable sans redémarrer."""
-    from odysseus import features
-    from odysseus.backend import starred
-    from odysseus.ui import menus
+    from lfiles import features
+    from lfiles.backend import starred
+    from lfiles.ui import menus
     if not starred.available():
         log.append("favoris : TinySPARQL absent, sauté")
         return
@@ -3024,7 +3024,7 @@ def favoris(win):
 def proprietes_cote_a_cote(win):
     """Propriétés pas modales, comme Nautilus 46 : celles d'un second élément s'ouvrent à côté
     (retour d'un utilisateur : comparer une archive et son original, comme dans Dolphin)."""
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.ui.properties import PropertiesDialog
     folder = tempfile.mkdtemp(dir=D, prefix="props ")
     for n in ("original.txt", "archive.7z"):
         with open(os.path.join(folder, n), "w") as fh:
@@ -3088,8 +3088,8 @@ def compteur_corbeille(win):
 def selecteur_colonnes(win):
     """« Colonnes visibles… » comme Nautilus 46 : interrupteurs, ordre (menu et glisser des en-têtes),
     « N'appliquer qu'au dossier actuel » (métadonnées du dossier, le reste garde le réglage par défaut)."""
-    from odysseus.backend import folder_columns
-    from odysseus.ui.column_chooser import ColumnChooser
+    from lfiles.backend import folder_columns
+    from lfiles.ui.column_chooser import ColumnChooser
     p = win.pane
     saved = (list(settings["list_columns"]), list(settings["column_order"]))
     settings["column_order"] = ["size", "type", "date", "perms", "owner", "duration"]
@@ -3149,8 +3149,8 @@ def fermeture_sans_fuite(win):
     """Audit : un onglet ou une fenêtre fermés n'ont plus rien qui tourne derrière eux (recherche dans
     les sous-dossiers, moniteurs de volumes d'« Autres emplacements », relecture des disques toutes les
     3 s, écouteurs des réglages)."""
-    from odysseus.ui.window import MainWindow
-    from odysseus.ui.pane import OTHER_URI
+    from lfiles.ui.window import MainWindow
+    from lfiles.ui.pane import OTHER_URI
     app = win.get_application()
     before = len(settings._listeners)
     w2 = MainWindow(app, D)
@@ -3182,7 +3182,7 @@ def fermeture_sans_fuite(win):
           "fenêtre fermée : la corbeille n'est plus recomptée ni surveillée pour elle")
     # Propriétés restées ouvertes après la fermeture de leur fenêtre : « Ouvrir le dossier parent »
     # ouvre une fenêtre vivante, pas l'ancienne vidée
-    from odysseus.ui.properties import PropertiesDialog
+    from lfiles.ui.properties import PropertiesDialog
     dlg = PropertiesDialog(w2, [D])
     host = dlg._host()
     check(host is not w2 and not getattr(host, "_torn_down", False),
@@ -3197,7 +3197,7 @@ def dock_fenetres_ouvertes(win):
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         log.append("dock : pas de bus de session, sauté")
         return
-    from odysseus import dbus
+    from lfiles import dbus
     app = win.get_application()
     settings["dbus_file_manager"] = True
     yield pump(0.5)
@@ -3223,9 +3223,9 @@ def dock_fenetres_ouvertes(win):
 def proprietes_depuis_le_bureau(win):
     """« Propriétés » du bureau (FileManager1.ShowItemProperties) : seule la fenêtre des propriétés
     apparaît, comme chez Nautilus ; Odysseus fermé, la fenêtre principale cachée disparaît avec elle."""
-    from odysseus import dbus
-    from odysseus.ui.properties import PropertiesDialog
-    from odysseus.ui.window import MainWindow
+    from lfiles import dbus
+    from lfiles.ui.properties import PropertiesDialog
+    from lfiles.ui.window import MainWindow
     app = win.get_application()
     fm1 = dbus.FileManager1(app)
     target = tempfile.mkdtemp(dir=D, prefix="Zeug ")
@@ -3280,7 +3280,7 @@ def _menu_labels(model, out=None):
 def liste_de_lecture(win):
     """Listes de lecture (idée de Tof) : créer une liste depuis des morceaux, puis la compléter depuis un
     autre dossier (medley) ; menu seulement pour de la musique ou des dossiers."""
-    from odysseus.ui import menus
+    from lfiles.ui import menus
     base = os.path.join(D, "musique")
     for rel in ("A/01 - Un.mp3", "A/02 - Deux.mp3", "B/01 - Trois.flac", "B/notes.txt"):
         os.makedirs(os.path.dirname(os.path.join(base, rel)), exist_ok=True)
@@ -3344,7 +3344,7 @@ def onglet_vers_autre_fenetre(win):
     """Onglet glissé vers une autre fenêtre (Adw.TabView.transfer_page, ce que fait le glisser) : la
     fenêtre qui le reçoit suit ses panneaux (titre de l'onglet, barre de chemin du double panneau,
     nouveaux onglets), l'ancienne n'en entend plus parler (avant : CRITICAL adw_tab_view_get_page)."""
-    from odysseus.ui.window import MainWindow
+    from lfiles.ui.window import MainWindow
     app = win.get_application()
     a, b = os.path.join(D, "dossier A"), os.path.join(D, "dossier B")
     crit = len(CRITICALS)
@@ -3387,8 +3387,8 @@ def ouverture_au_demarrage(win):
     """« Ouvrir Odysseus sur » : dossier personnel (défaut), dernier emplacement (double panneau et
     panneau actif compris), dossier choisi ; emplacement disparu → dossier personnel ; une fenêtre
     ouverte SUR un dossier y va quoi qu'il arrive ; la ligne des Préférences."""
-    from odysseus.ui import startup
-    from odysseus.ui.dialogs import PreferencesDialog
+    from lfiles.ui import startup
+    from lfiles.ui.dialogs import PreferencesDialog
     app = win.get_application()
     home = os.path.expanduser("~")
     a, b = os.path.join(D, "dossier A"), os.path.join(D, "dossier B")
@@ -3486,7 +3486,7 @@ def ouverture_au_demarrage(win):
 def volume_occupe(win):
     """« Le volume est occupé » de GVfs pendant un démontage : notre dialogue (boutons entiers, thème),
     pas celui de Gtk.MountOperation qui tronquait « Démonter tout d… » ; choix renvoyé à GIO."""
-    from odysseus.ui.sidebar import own_questions
+    from lfiles.ui.sidebar import own_questions
     _close_alerts()
     before = set(Gtk.Window.list_toplevels())
     op = Gtk.MountOperation.new(win)
@@ -3526,7 +3526,7 @@ def notification_retrait(win):
     if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         log.append("notification de retrait : pas de bus de session, sauté")
         return
-    from odysseus.ui.sidebar import notify_unmount
+    from lfiles.ui.sidebar import notify_unmount
     xml = """<node><interface name="org.freedesktop.Notifications">
       <method name="Notify"><arg type="s" direction="in"/><arg type="u" direction="in"/>
         <arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
@@ -3576,7 +3576,7 @@ def notification_retrait(win):
 def ejecter_vider_corbeille(win):
     """Éjecter un support dont la corbeille n'est pas vide : la question de Nautilus, « Vider la
     corbeille » la vide puis éjecte ; « Ne pas vider » éjecte sans y toucher ; « Annuler » ne fait rien."""
-    from odysseus.ui.sidebar import SidebarRow
+    from lfiles.ui.sidebar import SidebarRow
     sb = win.sidebar
     root = tempfile.mkdtemp(dir=D, prefix="cle ")
     tr_dir = os.path.join(root, f".Trash-{os.getuid()}")
@@ -3626,8 +3626,8 @@ def gestionnaire_par_defaut(win):
     """Préférences : un seul interrupteur « Gestionnaire de fichiers par défaut » = xdg-mime (inode/directory)
     + « Afficher dans le dossier » ; coupé, Nautilus reprend la main."""
     import shutil
-    from odysseus import defaultapp
-    from odysseus.ui import dialogs
+    from lfiles import defaultapp
+    from lfiles.ui import dialogs
     apps = os.path.join(os.environ["XDG_DATA_HOME"], "applications")
     os.makedirs(apps, exist_ok=True)
     shutil.copy(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data",
@@ -3692,7 +3692,7 @@ def grille_garde_sa_place(win):
 
 @step
 def fonctionnalites(win):
-    from odysseus import features
+    from lfiles import features
     features.set_enabled("dual_panel", False)
     yield pump(0.3)
     check(not win.dual_btn.get_visible(), "désactiver le double panneau masque le bouton")

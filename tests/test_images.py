@@ -9,8 +9,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from odysseus.backend import fileops, images  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
+from lfiles.backend import fileops, images  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
 
 
 def run(func):

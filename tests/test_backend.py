@@ -11,9 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from gi.repository import Gio  # noqa: E402
 
-from odysseus.backend import bookmarks, fileops, formats, media, scanner, search, tools, workers  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
-from odysseus.i18n import ntr, tr  # noqa: E402
+from lfiles.backend import bookmarks, fileops, formats, media, scanner, search, tools, workers  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
+from lfiles.i18n import ntr, tr  # noqa: E402
 
 
 def run(func):
@@ -90,8 +90,8 @@ class ScannerTest(unittest.TestCase):
     def test_date_label(self):
         import time
         from datetime import datetime
-        from odysseus.ui.common import MONTHS, date_label
-        from odysseus.i18n import tr
+        from lfiles.ui.common import MONTHS, date_label
+        from lfiles.i18n import tr
         now = time.time()
         self.assertEqual(date_label(now), tr("Aujourd'hui à {0}").format(time.strftime("%H:%M", time.localtime(now))))
         self.assertTrue(date_label(now - 86400).startswith(tr("Hier à {0}").split("{0}")[0]))
@@ -115,8 +115,8 @@ class ScannerTest(unittest.TestCase):
         self.assertEqual((r.size, r.hidden), (0, False))
 
     def test_sizes_like_nautilus(self):
-        from odysseus.backend.engine import decimal, human_size
-        from odysseus.i18n import tr
+        from lfiles.backend.engine import decimal, human_size
+        from lfiles.i18n import tr
         self.assertEqual(human_size(35100), decimal(35.1) + " " + tr("Ko"))
         self.assertEqual(human_size(999), "999 " + tr("o"))
 
@@ -162,7 +162,7 @@ class RarCodecTest(unittest.TestCase):
     (archive d'un utilisateur). Message : le paquet à installer, pas l'erreur brute."""
 
     def test_message(self):
-        from odysseus.backend import engine
+        from lfiles.backend import engine
         out = "ERROR: Unsupported Method : game/call screens.rpy\n\nSub items Errors: 1\n"
         old = engine.rar_codec
         try:
@@ -183,7 +183,7 @@ class StarredTest(unittest.TestCase):
     déplacement, voir une étoile posée par un autre processus (Nautilus)."""
 
     def setUp(self):
-        from odysseus.backend import starred
+        from lfiles.backend import starred
         if not starred.available():
             self.skipTest("TinySPARQL (gir1.2-tracker-3.0) absent")
         self.s = starred
@@ -223,7 +223,7 @@ class StarredTest(unittest.TestCase):
         s.star([self.p("Docs", "a b.txt")])
         script = (
             "import sys; sys.path.insert(0, %r)\n"
-            "from odysseus.backend import starred as s\n"
+            "from lfiles.backend import starred as s\n"
             "s.use_store(%r)\n"
             "s.star([%r])\n") % (os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                    s.store_dir(), self.p("Docs", "sous", "c.txt"))
@@ -245,7 +245,7 @@ class TrashSyncTest(unittest.TestCase):
     montre une corbeille vide) : gvfsd-trash est relancé ; sinon, rien."""
 
     def test_restart_only_when_gvfs_is_behind(self):
-        from odysseus.backend import trashwatch as t
+        from lfiles.backend import trashwatch as t
         calls = []
         saved = (t.expected_count, t.gvfs_count, t.restart_gvfs_trash)
         try:
@@ -269,7 +269,7 @@ class MountTrashTest(unittest.TestCase):
     rien d'autre sur le support n'est touché."""
 
     def test_detect_and_empty(self):
-        from odysseus.backend import trashwatch as t
+        from lfiles.backend import trashwatch as t
         with tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as outside:
             keep = os.path.join(root, "photo.jpg")
             open(keep, "w").close()
@@ -565,7 +565,7 @@ class TrashWatchTest(unittest.TestCase):
     """Comptage des corbeilles (contournement de gvfsd-trash qui « oublie » les autres disques)."""
 
     def test_counts_home_and_mounted_trash_with_info_only(self):
-        from odysseus.backend import fsinfo, trashwatch
+        from lfiles.backend import fsinfo, trashwatch
         with tempfile.TemporaryDirectory() as d:
             home = os.path.join(d, "data")
             disk = os.path.join(d, "disque")
@@ -590,7 +590,7 @@ class TrashWatchTest(unittest.TestCase):
                     os.environ["XDG_DATA_HOME"] = old_env
 
     def test_restart_throttled(self):
-        from odysseus.backend import trashwatch
+        from lfiles.backend import trashwatch
         trashwatch._last_restart = 0.0
         real = trashwatch.subprocess.run
         calls = []
@@ -637,7 +637,7 @@ class MiscTest(unittest.TestCase):
 
     def test_7z_error_on_next_line(self):
         """« System ERROR: » / « Error: » suivis de la raison à la ligne suivante : message non vide."""
-        from odysseus.backend.engine import ToolError, raise_for_7z
+        from lfiles.backend.engine import ToolError, raise_for_7z
         text = ("\nError:\nUpdating for multivolume archives is not implemented\n/tmp/x.7z.001\n\n\n"
                 "System ERROR:\nE_NOTIMPL : Not implemented\n")
         with self.assertRaises(ToolError) as cm:
@@ -681,7 +681,7 @@ class MiscTest(unittest.TestCase):
     def test_settings_wrong_types(self):
         """Audit : un réglage du mauvais type (fichier retouché) est ignoré, il ne bloque plus l'ouverture."""
         import json
-        from odysseus.settings import DEFAULTS, Settings
+        from lfiles.settings import DEFAULTS, Settings
         with tempfile.TemporaryDirectory() as d:
             f = os.path.join(d, "settings.json")
             with open(f, "w") as fh:
@@ -718,7 +718,7 @@ class FileManager1ServiceTest(unittest.TestCase):
 
     def test_service_follows_option(self):
         from unittest import mock
-        from odysseus import dbus
+        from lfiles import dbus
         with tempfile.TemporaryDirectory() as d:
             svc = os.path.join(d, dbus.NAME + ".service")
             with open(os.path.join(d, dbus.APP_ID + ".service"), "w") as f:
@@ -817,7 +817,7 @@ class SidebarPlacesTest(unittest.TestCase):
                     f.write(f'XDG_{key}_DIR="$HOME/{name}"\n')
             root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
             code = ("import sys; sys.path.insert(0, %r)\n"
-                    "from odysseus.ui.sidebar import places\n"
+                    "from lfiles.ui.sidebar import places\n"
                     "print('|'.join(label for _i, label, _p in places(desktop=False)))") % root
             env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"), LANGUAGE="fr")
             out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
@@ -834,7 +834,7 @@ class FolderSortTest(unittest.TestCase):
     """Tri par dossier : métadonnées de Nautilus (simulées : pas de démon GVfs ici), sort.json sinon."""
 
     def setUp(self):
-        from odysseus.backend import folder_sort
+        from lfiles.backend import folder_sort
         self.fs = folder_sort
         self.tmp = tempfile.mkdtemp()
         self.meta: dict = {}                     # chemin → (sort-by, reversed) : les métadonnées GVfs
@@ -895,7 +895,7 @@ class FolderSortTest(unittest.TestCase):
 
 class DragCacheSweepTest(unittest.TestCase):
     def test_old_caches_only(self):
-        from odysseus.backend import archive
+        from lfiles.backend import archive
         old, new = archive.drag_cache_root(), archive.drag_cache_root()
         open(os.path.join(old, "x.txt"), "w").close()
         os.utime(old, (time.time() - 13 * 3600,) * 2)
@@ -913,7 +913,7 @@ class UsershareTest(unittest.TestCase):
     """Partage réseau (Samba) comme nautilus-share : `net usershare`, droits du dossier, erreurs."""
 
     def setUp(self):
-        from odysseus.backend import usershare
+        from lfiles.backend import usershare
         self.us = usershare
         self.tmp = tempfile.mkdtemp()
         self._saved = (usershare.PERMS_FILE, dict(usershare._cache), usershare._stamp, os.environ.get("PATH"))
@@ -1012,7 +1012,7 @@ class DebInstallTest(unittest.TestCase):
     Dialog / Readline » sans terminal), lignes d'avancement de dpkg écartées."""
 
     def test_command_and_progress(self):
-        from odysseus.backend import debpkg
+        from lfiles.backend import debpkg
         cmd = debpkg.install_command("x.deb")
         self.assertEqual(cmd[:4], ["pkexec", "env", "DEBIAN_FRONTEND=noninteractive", "apt-get"])
         self.assertTrue(os.path.isabs(cmd[-1]))
@@ -1027,7 +1027,7 @@ class GioOnlyTest(unittest.TestCase):
     chemin FUSE). Pas de vrai compte ici : montage et URI simulés."""
 
     def setUp(self):
-        from odysseus.backend import fsinfo
+        from lfiles.backend import fsinfo
         self.fsinfo = fsinfo
         self._mounts = fsinfo.mounts
         fsinfo.mounts = lambda: [("/run/user/1000/gvfs", "fuse.gvfsd-fuse"), ("/", "ext4")]   # le plus long d'abord
@@ -1061,7 +1061,7 @@ class GioOnlyTest(unittest.TestCase):
         self.assertEqual(scanner.display_name(r.uri + "/"), "Vacances 2026")
 
     def test_gioops_names(self):
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         with tempfile.TemporaryDirectory() as d:
             folder = Gio.File.new_for_path(d)
             self.assertEqual(gioops.child_named(folder, "a b.txt").get_path(), os.path.join(d, "a b.txt"))
@@ -1075,7 +1075,7 @@ class NetAuditTest(unittest.TestCase):
     """Audit réseau 2.0 : titres Google Drive hostiles, presse-papiers, copie GIO qui continue."""
 
     def test_hostile_titles(self):
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         with tempfile.TemporaryDirectory() as d:
             dest = os.path.join(d, "dest")
             os.makedirs(os.path.join(dest, "Budget 2025"))
@@ -1087,7 +1087,7 @@ class NetAuditTest(unittest.TestCase):
 
     def test_copy_continues(self):
         """Un élément impossible à copier (fichier spécial) n'arrête plus tout le dossier."""
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "src")
             os.makedirs(src)
@@ -1105,7 +1105,7 @@ class NetAuditTest(unittest.TestCase):
     def test_progress_single_folder(self):
         """Un seul dossier de 70 petits fichiers (retour de Tof, Google Drive) : la barre avance pendant la
         copie, sans jamais reculer, au lieu de rester à 0 % jusqu'à la fin."""
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "gtk-4.0")
             os.makedirs(os.path.join(src, "assets"))
@@ -1128,7 +1128,7 @@ class NetAuditTest(unittest.TestCase):
 
     def test_size_missing(self):
         """Google Drive ne donne pas de taille aux dossiers : 0, sans CRITICAL de GIO."""
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         info = Gio.FileInfo()
         info.set_file_type(Gio.FileType.DIRECTORY)
         self.assertEqual(gioops._size(info), 0)
@@ -1136,7 +1136,7 @@ class NetAuditTest(unittest.TestCase):
         self.assertEqual(gioops._size(info), 1234)
 
     def test_cancel_midway(self):
-        from odysseus.backend import gioops
+        from lfiles.backend import gioops
         with tempfile.TemporaryDirectory() as d:
             src = os.path.join(d, "src")
             os.makedirs(src)
@@ -1154,8 +1154,8 @@ class NetAuditTest(unittest.TestCase):
     def test_clipboard_drive(self):
         import gi
         gi.require_version("Gdk", "4.0")
-        from odysseus.backend import fsinfo
-        from odysseus.ui import clipboard
+        from lfiles.backend import fsinfo
+        from lfiles.ui import clipboard
         saved = fsinfo.mounts
         fsinfo.mounts = lambda: [("/run/user/1000/gvfs", "fuse.gvfsd-fuse"), ("/", "ext4")]
         try:
@@ -1169,7 +1169,7 @@ class NetAuditTest(unittest.TestCase):
             fsinfo.mounts = saved
 
     def test_star_network(self):
-        from odysseus.backend import fsinfo, starred
+        from lfiles.backend import fsinfo, starred
         saved, real = fsinfo.mounts, os.path.realpath
         fsinfo.mounts = lambda: [("/mnt/nas", "cifs"), ("/", "ext4")]
         fsinfo._cached = (0.0, [])                 # liste des montages gardée 1 s : relue
@@ -1182,7 +1182,7 @@ class NetAuditTest(unittest.TestCase):
             fsinfo._cached = (0.0, [])
 
     def test_flatpak_non_utf8(self):
-        from odysseus.backend import mail
+        from lfiles.backend import mail
         with tempfile.TemporaryDirectory() as d:
             fake = os.path.join(d, "flatpak")
             with open(fake, "w") as f:
@@ -1203,7 +1203,7 @@ class MailTest(unittest.TestCase):
     ne reconnaît ni le snap ni le Flatpak et ouvrait un message sans pièce jointe)."""
 
     def test_forms(self):
-        from odysseus.backend import mail
+        from lfiles.backend import mail
         files = ["/home/tof/Facture, mars.pdf", "/home/tof/l'été.txt"]
         att = ("attachment='file:///home/tof/Facture%2C%20mars.pdf,"
                "file:///home/tof/l%27%C3%A9t%C3%A9.txt'")
@@ -1253,7 +1253,7 @@ class MailFlatpakTest(unittest.TestCase):
     (faux « flatpak » qui répond comme document-export : /run/user/UID/doc/ID/nom)."""
 
     def test_document_export(self):
-        from odysseus.backend import mail
+        from lfiles.backend import mail
         with tempfile.TemporaryDirectory() as d:
             fake = os.path.join(d, "flatpak")
             with open(fake, "w") as f:
@@ -1354,7 +1354,7 @@ class FileInfoTest(unittest.TestCase):
         return path
 
     def test_photo(self):
-        from odysseus.backend import fileinfo
+        from lfiles.backend import fileinfo
         exif = _tiff({"0": [(0x010F, 2, "Canon"), (0x0110, 2, "EOS 80D"), (0x0131, 2, "Adobe Photoshop 24.1 (Windows)"),
                             (0x0112, 3, 6)],
                       "exif": [(0x829A, 5, (1, 125)), (0x9202, 5, (3, 1)), (0x8827, 3, 400), (0x9209, 3, 16),
@@ -1388,7 +1388,7 @@ class FileInfoTest(unittest.TestCase):
         self.assertTrue(rows[tr("Coordonnées")].endswith("(1000 m)"))
 
     def test_plain_and_broken(self):
-        from odysseus.backend import fileinfo
+        from lfiles.backend import fileinfo
         rows = fileinfo.image_properties(self._jpeg("plain.jpg", 640, 480))
         self.assertEqual([k for k, _v in rows], [tr("Type d'image"), tr("Largeur"), tr("Hauteur")])
         bad = os.path.join(self.d, "faux.png")
@@ -1399,7 +1399,7 @@ class FileInfoTest(unittest.TestCase):
     @unittest.skipUnless(__import__("shutil").which("ffmpeg"), "ffmpeg absent")
     def test_media(self):
         import subprocess
-        from odysseus.backend import fileinfo
+        from lfiles.backend import fileinfo
         mp3 = os.path.join(self.d, "03 Monospace.mp3")
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=157", "-metadata", "title=Monospace",
                         "-metadata", "artist=Bénabar", "-metadata", "album=Live au Grand Rex", "-metadata", "date=2004",
@@ -1471,7 +1471,7 @@ class TagsTest(unittest.TestCase):
                "opus": ["-c:a", "libopus"], "m4a": ["-c:a", "aac"], "wav": ["-c:a", "pcm_s16le"]}
 
     def setUp(self):
-        from odysseus.backend import tags
+        from lfiles.backend import tags
         if not tags.available():
             self.skipTest("mutagen absent")
         self.d = tempfile.mkdtemp()
@@ -1490,7 +1490,7 @@ class TagsTest(unittest.TestCase):
         return path
 
     def test_formats(self):
-        from odysseus.backend import tags
+        from lfiles.backend import tags
         png = b"\x89PNG\r\n\x1a\n" + b"\0" * 64
         for ext in self.FORMATS:
             with self.subTest(ext=ext):
@@ -1521,7 +1521,7 @@ class TagsTest(unittest.TestCase):
                 self.assertEqual((got["tracknumber"], got["tracktotal"]), (["3"], ["13"]))
                 self.assertEqual(got["title"], ["Monospace"])
                 # version gardée puis remise (annulation) : octet pour octet
-                from odysseus.backend import keep
+                from lfiles.backend import keep
                 b = keep.Backups()
                 self.addCleanup(__import__("shutil").rmtree, b.dir, True)
                 with open(p, "rb") as f:
@@ -1534,7 +1534,7 @@ class TagsTest(unittest.TestCase):
                 self.assertFalse([n for n in os.listdir(self.d) if n.startswith(".odysseus-")])
 
     def test_failure_keeps_original(self):
-        from odysseus.backend import tags
+        from lfiles.backend import tags
         p = self._make("mp3")
         with open(p, "rb") as f:
             data = f.read()
@@ -1550,7 +1550,7 @@ class TagsTest(unittest.TestCase):
             self.assertEqual(f.read(), data)
 
     def test_merged(self):
-        from odysseus.backend import tags
+        from lfiles.backend import tags
         vals = [{"album": ["A"], "title": ["x"]}, {"album": ["A"], "title": ["y"]}]
         self.assertEqual(tags.merged(vals, "album"), "A")
         self.assertIsNone(tags.merged(vals, "title"))
@@ -1562,7 +1562,7 @@ class PhotoMetaTest(unittest.TestCase):
     décalée — image identique au pixel près, original intact en cas d'échec, sauvegarde pour annuler."""
 
     def setUp(self):
-        from odysseus.backend import photometa
+        from lfiles.backend import photometa
         if not photometa.available():
             self.skipTest("GExiv2 absent")
         self.pm = photometa
@@ -1638,7 +1638,7 @@ class PhotoMetaTest(unittest.TestCase):
         p = self._photo("jpg")
         with open(p, "rb") as f:
             original = f.read()
-        from odysseus.backend import keep
+        from lfiles.backend import keep
         b = keep.Backups()
         self.addCleanup(__import__("shutil").rmtree, b.dir, True)
         kept = b.keep(p)
@@ -1666,7 +1666,7 @@ class PhotoMetaTest(unittest.TestCase):
 
 class TagsFromNameTest(unittest.TestCase):
     def test_names(self):
-        from odysseus.backend.tags import from_filename as f
+        from lfiles.backend.tags import from_filename as f
         self.assertEqual(f("03 - Monospace.mp3"), {"tracknumber": ["3"], "title": ["Monospace"]})
         self.assertEqual(f("03. Monospace.flac"), {"tracknumber": ["3"], "title": ["Monospace"]})
         self.assertEqual(f("Bénabar - 03 - Monospace.mp3"), {"tracknumber": ["3"], "title": ["Monospace"]})
@@ -1681,7 +1681,7 @@ class PhotoMetaAuditTest(unittest.TestCase):
     """Audit 2.0 : fuites de position et pertes relevées par les agents, chacune reproduite ici."""
 
     def setUp(self):
-        from odysseus.backend import photometa
+        from lfiles.backend import photometa
         if not photometa.available():
             self.skipTest("GExiv2 absent")
         self.pm = photometa
@@ -1757,7 +1757,7 @@ class PhotoMetaAuditTest(unittest.TestCase):
             self.assertNotIn("GPSLatitude", f.read())                 # fichier XMP posé à côté
 
     def test_hard_link_refused(self):
-        from odysseus.backend import keep
+        from lfiles.backend import keep
         p = self._img("a.jpg")
         os.link(p, os.path.join(self.d, "b.jpg"))
         with self.assertRaises(keep.MultipleLinks):
@@ -1774,7 +1774,7 @@ class TagsAuditTest(unittest.TestCase):
     """Audit 2.0 : étiquettes audio."""
 
     def setUp(self):
-        from odysseus.backend import tags
+        from lfiles.backend import tags
         if not tags.available():
             self.skipTest("mutagen absent")
         self.tags = tags
@@ -1792,7 +1792,7 @@ class TagsAuditTest(unittest.TestCase):
 
     def test_undo_restores_bytes_with_second_picture(self):
         from mutagen.id3 import APIC, ID3
-        from odysseus.backend import keep
+        from lfiles.backend import keep
         p = self._ff("a.mp3")
         t = ID3()
         t.add(APIC(encoding=3, mime="image/png", type=3, desc="", data=b"\x89PNG\r\n\x1a\nFRONT"))
@@ -1865,7 +1865,7 @@ class FileInfoAuditTest(unittest.TestCase):
 
     def test_png_raw_profile_and_big_tiff(self):
         import subprocess
-        from odysseus.backend import fileinfo, photometa
+        from lfiles.backend import fileinfo, photometa
         if not photometa.available():
             self.skipTest("GExiv2 absent")
         png = os.path.join(self.d, "g.png")
@@ -1881,7 +1881,7 @@ class FileInfoAuditTest(unittest.TestCase):
         self.assertEqual(rows[tr("Largeur")], ntr("{0} pixel", "{0} pixels", 1500).format(1500))
 
     def test_hostile_values(self):
-        from odysseus.backend import fileinfo
+        from lfiles.backend import fileinfo
         self.assertEqual(fileinfo.aperture((3000, 1)), "")             # OverflowError avant
         self.assertEqual(fileinfo.metering([5, 5]), "")                # liste : TypeError avant
         self.assertEqual(fileinfo.exposure_mode([1, 2]), "")

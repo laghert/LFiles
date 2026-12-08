@@ -8,10 +8,10 @@ set -e
 
 PREFIX="${PREFIX:-$HOME/.local}"
 SHARE="$PREFIX/share"
-APPDIR="$SHARE/odysseus"
+APPDIR="$SHARE/lfiles"
 SRC="$(cd "$(dirname "$0")" && pwd)"
-DESKTOP="io.github.odysseus.Odysseus.desktop"
-SERVICE="io.github.odysseus.Odysseus.service"
+DESKTOP="dev.crystalde.LFiles.desktop"
+SERVICE="dev.crystalde.LFiles.service"
 
 usage() {
     case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
@@ -46,12 +46,12 @@ if [ "$1" = "--uninstall" ]; then
     if [ "$(xdg-mime query default inode/directory 2>/dev/null)" = "$DESKTOP" ]; then
         xdg-mime default org.gnome.Nautilus.desktop inode/directory 2>/dev/null || true
     fi
-    rm -rf "$APPDIR" "$PREFIX/bin/odysseus" "$SHARE/applications/$DESKTOP" \
+    rm -rf "$APPDIR" "$PREFIX/bin/lfiles" "$SHARE/applications/$DESKTOP" \
         "$SHARE/dbus-1/services/$SERVICE" \
-        "$SHARE/icons/hicolor/scalable/apps/io.github.odysseus.Odysseus.svg"
-    # « Afficher dans le dossier » rendu à Nautilus (fichier écrit par Odysseus, marqué en 1re ligne)
+        "$SHARE/icons/hicolor/scalable/apps/dev.crystalde.LFiles.svg"
+    # « Afficher dans le dossier » rendu à Nautilus (fichier écrit par LFiles, marqué en 1re ligne)
     FM1="$SHARE/dbus-1/services/org.freedesktop.FileManager1.service"
-    if [ "$(head -n1 "$FM1" 2>/dev/null)" = "# Odysseus" ]; then rm -f "$FM1"; fi
+    if [ "$(head -n1 "$FM1" 2>/dev/null)" = "# LFiles" ]; then rm -f "$FM1"; fi
     update-desktop-database "$SHARE/applications" 2>/dev/null || true
     # index des icônes reconstruit sans Odysseus : sinon il annonce encore l'icône supprimée, et
     # GNOME affiche une icône vide au lieu de celle du paquet (/usr/share) s'il est installé
@@ -93,33 +93,27 @@ python3 -c "import gi; gi.require_version('Tracker','3.0')" 2>/dev/null || \
 
 mkdir -p "$APPDIR" "$PREFIX/bin" "$SHARE/applications" "$SHARE/icons/hicolor/scalable/apps" \
     "$SHARE/dbus-1/services"
-rm -rf "$APPDIR/odysseus" "$APPDIR/data"
-cp -r "$SRC/odysseus" "$SRC/data" "$APPDIR/"
-find "$APPDIR" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-cat > "$PREFIX/bin/odysseus" <<LAUNCH
-#!/bin/sh
-# -P : pas de dossier courant dans les chemins d'import (un dossier supprimé faisait planter le
-# démarrage, et un « gi.py » posé dans le dossier courant aurait été exécuté)
-exec python3 -P -c 'import sys; sys.path.insert(0, "$APPDIR"); from odysseus.app import main; sys.exit(main(sys.argv))' "\$@"
-LAUNCH
-chmod +x "$PREFIX/bin/odysseus"
-sed "s|^Exec=odysseus|Exec=$PREFIX/bin/odysseus|" "$SRC/data/$DESKTOP" > "$SHARE/applications/$DESKTOP"
+rm -rf "$APPDIR/lfiles" "$APPDIR/data"
+cp -r "$SRC/data" "$APPDIR/"
+cargo build --release --manifest-path "$SRC/Cargo.toml"
+install -Dm755 "$SRC/target/release/lfiles" "$PREFIX/bin/lfiles"
+sed "s|^Exec=lfiles|Exec=$PREFIX/bin/lfiles|" "$SRC/data/$DESKTOP" > "$SHARE/applications/$DESKTOP"
 # DBusActivatable=true : GIO (dock, gio open, autres applications) demande l'ouverture au bus de
-# session, qui lance Odysseus avec l'environnement de la session graphique
+# session, qui lance LFiles avec l'environnement de la session graphique
 cat > "$SHARE/dbus-1/services/$SERVICE" <<SERVICE
 [D-BUS Service]
-Name=io.github.odysseus.Odysseus
-Exec=$PREFIX/bin/odysseus --gapplication-service
+Name=dev.crystalde.LFiles
+Exec=$PREFIX/bin/lfiles --gapplication-service
 SERVICE
-cp "$SRC/data/icons/hicolor/scalable/apps/io.github.odysseus.Odysseus.svg" "$SHARE/icons/hicolor/scalable/apps/"
+cp "$SRC/data/icons/hicolor/scalable/apps/dev.crystalde.LFiles.svg" "$SHARE/icons/hicolor/scalable/apps/"
 update-desktop-database "$SHARE/applications" 2>/dev/null || true
 gtk-update-icon-cache -f -t "$SHARE/icons/hicolor" 2>/dev/null || true
 
 if [ "$1" = "--default" ]; then
-    xdg-mime default "$DESKTOP" inode/directory && echo "Odysseus est maintenant le gestionnaire de fichiers par défaut."
+    xdg-mime default "$DESKTOP" inode/directory && echo "LFiles est maintenant le gestionnaire de fichiers par défaut."
 fi
 
-echo "Odysseus est installé. Lancez-le depuis le menu des applications ou avec : odysseus"
+echo "LFiles est installé. Lancez-le depuis le menu des applications ou avec : lfiles"
 if [ -n "$optional" ]; then
     echo "Pour profiter de toutes les fonctionnalités : sudo apt install$optional"
 fi

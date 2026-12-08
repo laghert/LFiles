@@ -9,8 +9,8 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from odysseus.backend import debpkg, images, media, pdf, playlist, tools  # noqa: E402
-from odysseus.backend.engine import Job  # noqa: E402
+from lfiles.backend import debpkg, images, media, pdf, playlist, tools  # noqa: E402
+from lfiles.backend.engine import Job  # noqa: E402
 
 
 def run(func):
