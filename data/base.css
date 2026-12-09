@@ -74,9 +74,20 @@ gridview.file-grid,
    La marge se met sur la vue entière : une marge sur les lignes décale les cellules sans
    réduire leur largeur, et la dernière colonne déborde (dates coupées au bord). */
 columnview.file-view { margin: 0 12px; }
-.file-view > listview > row { border-radius: 10px; transition: background-color 130ms ease-out; }
+.file-view > listview > row {
+  border-radius: 10px;
+  transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
+}
 .file-view > listview > row:nth-child(even) { background-color: alpha(currentColor, 0.025); }
-.file-view > listview > row:selected { background-color: alpha(@accent_bg_color, 0.22); }
+.file-view > listview > row:hover { background-color: alpha(currentColor, 0.07); }
+.file-view > listview > row:active { background-color: alpha(@accent_bg_color, 0.16); }
+.file-view > listview > row:selected {
+  background-color: alpha(@accent_bg_color, 0.28);
+  box-shadow: inset 3px 0 0 @accent_bg_color, inset 0 0 0 1px alpha(@accent_bg_color, 0.45);
+}
+.file-view > listview > row:selected:hover {
+  background-color: alpha(@accent_bg_color, 0.34);
+}
 .file-view > listview > row > cell { padding: 6px; }
 .file-view > listview > row > cell:first-child { padding-left: 12px; }
 .file-view > listview > row > cell:last-child { padding-right: 12px; }
@@ -95,20 +106,51 @@ listview.miller-list { padding-bottom: 36px; }
 
 /* Vue grille : style Finder (pigułka pod ikoną przy zaznaczeniu) */
 .file-grid { padding: 18px 18px 48px; border-spacing: 6px; }
-.file-grid > child { border-radius: 10px; padding: 0; transition: background-color 150ms ease-out; }
+.file-grid > child { border-radius: 10px; padding: 0; transition: background-color 120ms ease-out; }
 .file-grid > child:selected { background: transparent; }
-.file-grid > child:hover .grid-icon-wrap { background: alpha(currentColor, 0.04); }
-.file-grid > child:selected .grid-icon-wrap { background: alpha(currentColor, 0.11); }
-.grid-icon-wrap { border-radius: 10px; padding: 4px; transition: background-color 150ms ease-out; }
+.file-grid > child:hover .grid-icon-wrap {
+  background: alpha(currentColor, 0.08);
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.10);
+}
+.file-grid > child:selected .grid-icon-wrap {
+  background: alpha(@accent_bg_color, 0.18);
+  box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.65);
+}
+.file-grid > child:active .grid-icon-wrap,
+.grid-icon-wrap.pressing {
+  transform: scale(0.94);
+  background: alpha(@accent_bg_color, 0.24);
+}
+.grid-icon-wrap {
+  border-radius: 10px; padding: 4px;
+  transition: transform 90ms ease-out, background-color 120ms ease-out, box-shadow 120ms ease-out;
+}
 .grid-label-pill {
   padding: 1px 7px; border-radius: 6px;
-  transition: background-color 150ms ease-out, color 150ms ease-out;
+  transition: background-color 120ms ease-out, color 120ms ease-out;
 }
 .file-grid > child:selected .grid-label-pill {
-  background-color: @accent_bg_color; color: @accent_fg_color;
+  background-color: @accent_bg_color; color: @accent_fg_color; font-weight: 600;
 }
 .grid-cell { padding: 6px; }
 image.thumbnail { border-radius: 6px; }
+
+/* Rubberband (prostokąt zaznaczania) + Miller hover/selection */
+rubberband {
+  background-color: alpha(@accent_bg_color, 0.16);
+  border: 1px solid alpha(@accent_bg_color, 0.75);
+  border-radius: 6px;
+}
+listview.miller-list > row {
+  border-radius: 8px;
+  transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
+}
+listview.miller-list > row:hover { background-color: alpha(currentColor, 0.07); }
+listview.miller-list > row:active { background-color: alpha(@accent_bg_color, 0.16); }
+listview.miller-list > row:selected {
+  background-color: alpha(@accent_bg_color, 0.26);
+  box-shadow: inset 3px 0 0 @accent_bg_color;
+}
 
 /* Éléments copiés (Ctrl+C) : petite barre verticale de la couleur d'accentuation */
 .copy-mark { min-width: 3px; margin: 2px 0; border-radius: 2px; }

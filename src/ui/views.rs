@@ -72,7 +72,40 @@ pub struct FileViews {
 fn attach_drag_source(
     widget: &impl IsA<gtk4::Widget>,
     entry_getter: impl Fn() -> Option<Vec<FileEntry>> + 'static,
+    on_rubberband: Rc<dyn Fn(bool)>,
 ) {
+    // Suppress rubberband while pressing/dragging directly on a file/folder handle,
+    // without claiming the click so normal select & double-click work unimpeded.
+    let press = gtk4::GestureClick::builder()
+        .button(1)
+        .propagation_phase(gtk4::PropagationPhase::Capture)
+        .build();
+    let rb_p = on_rubberband.clone();
+    let w_p = widget.downgrade();
+    press.connect_pressed(move |_, _, _, _| {
+        rb_p(false);
+        if let Some(w) = w_p.upgrade() {
+            w.add_css_class("pressing");
+        }
+    });
+    let rb_r = on_rubberband.clone();
+    let w_r = widget.downgrade();
+    press.connect_released(move |_, _, _, _| {
+        rb_r(true);
+        if let Some(w) = w_r.upgrade() {
+            w.remove_css_class("pressing");
+        }
+    });
+    let rb_c = on_rubberband.clone();
+    let w_c = widget.downgrade();
+    press.connect_cancel(move |_, _| {
+        rb_c(true);
+        if let Some(w) = w_c.upgrade() {
+            w.remove_css_class("pressing");
+        }
+    });
+    widget.add_controller(press);
+
     let drag = gtk4::DragSource::builder()
         .actions(gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::LINK)
         .propagation_phase(gtk4::PropagationPhase::Capture)
@@ -90,7 +123,13 @@ fn attach_drag_source(
         Some(gdk::ContentProvider::for_value(&fl.to_value()))
     });
 
+    let rb_b = on_rubberband.clone();
+    let w_b = widget.downgrade();
     drag.connect_drag_begin(move |src, drag_obj| {
+        rb_b(false);
+        if let Some(w) = w_b.upgrade() {
+            w.remove_css_class("pressing");
+        }
         let icon = gtk4::DragIcon::for_drag(drag_obj);
         if let Some(entries) = getter() {
             let hbox = gtk4::Box::builder().spacing(6).css_classes(["drag-icon"]).build();
@@ -110,6 +149,16 @@ fn attach_drag_source(
         } else {
             let _ = src;
         }
+    });
+
+    let rb_e = on_rubberband.clone();
+    drag.connect_drag_end(move |_, _, _| {
+        rb_e(true);
+    });
+    let rb_x = on_rubberband;
+    drag.connect_drag_cancel(move |_, _, _| {
+        rb_x(true);
+        false
     });
 
     widget.add_controller(drag);
@@ -399,6 +448,8 @@ impl FileViews {
         let store_c = self.store.clone();
         let cb = self.callbacks.clone();
         let st_ref = self.stack.clone();
+        let lv_rb = self.list_view.clone();
+        let on_rb: Rc<dyn Fn(bool)> = Rc::new(move |en| lv_rb.set_enable_rubberband(en));
 
         f_name.connect_setup(move |_, item| {
             let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
@@ -441,22 +492,26 @@ impl FileViews {
             let sel_drag = sel_c.clone();
             let store_drag = store_c.clone();
             let er_drag = entry_rc.clone();
-            attach_drag_source(&drag_box, move || {
-                let clicked = er_drag.borrow().clone()?;
-                let mut selected = selected_entries_from(&sel_drag, &store_drag);
-                if !selected.iter().any(|e| e.path == clicked.path) {
-                    for i in 0..store_drag.n_items() {
-                        if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
-                            if obj.borrow::<FileEntry>().path == clicked.path {
-                                sel_drag.select_item(i, true);
-                                break;
+            attach_drag_source(
+                &drag_box,
+                move || {
+                    let clicked = er_drag.borrow().clone()?;
+                    let mut selected = selected_entries_from(&sel_drag, &store_drag);
+                    if !selected.iter().any(|e| e.path == clicked.path) {
+                        for i in 0..store_drag.n_items() {
+                            if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                                if obj.borrow::<FileEntry>().path == clicked.path {
+                                    sel_drag.select_item(i, true);
+                                    break;
+                                }
                             }
                         }
+                        selected = vec![clicked];
                     }
-                    selected = vec![clicked];
-                }
-                Some(selected)
-            });
+                    Some(selected)
+                },
+                on_rb.clone(),
+            );
 
             let er_drop = entry_rc.clone();
             attach_row_drop_target(
@@ -593,6 +648,8 @@ impl FileViews {
         let store_c = self.store.clone();
         let cb = self.callbacks.clone();
         let st_ref = self.stack.clone();
+        let gv_rb = self.grid_view.clone();
+        let on_rb: Rc<dyn Fn(bool)> = Rc::new(move |en| gv_rb.set_enable_rubberband(en));
 
         factory.connect_setup(move |_, item| {
             let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
@@ -632,22 +689,26 @@ impl FileViews {
                 let sel_drag = sel_c.clone();
                 let store_drag = store_c.clone();
                 let er_drag = entry_rc.clone();
-                attach_drag_source(drag_target, move || {
-                    let clicked = er_drag.borrow().clone()?;
-                    let mut selected = selected_entries_from(&sel_drag, &store_drag);
-                    if !selected.iter().any(|e| e.path == clicked.path) {
-                        for i in 0..store_drag.n_items() {
-                            if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
-                                if obj.borrow::<FileEntry>().path == clicked.path {
-                                    sel_drag.select_item(i, true);
-                                    break;
+                attach_drag_source(
+                    drag_target,
+                    move || {
+                        let clicked = er_drag.borrow().clone()?;
+                        let mut selected = selected_entries_from(&sel_drag, &store_drag);
+                        if !selected.iter().any(|e| e.path == clicked.path) {
+                            for i in 0..store_drag.n_items() {
+                                if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                                    if obj.borrow::<FileEntry>().path == clicked.path {
+                                        sel_drag.select_item(i, true);
+                                        break;
+                                    }
                                 }
                             }
+                            selected = vec![clicked];
                         }
-                        selected = vec![clicked];
-                    }
-                    Some(selected)
-                });
+                        Some(selected)
+                    },
+                    on_rb.clone(),
+                );
             }
 
             let er_drop = entry_rc.clone();
@@ -934,7 +995,7 @@ impl FileViews {
             unsafe { row.set_data("entry", entry.clone()) };
 
             let e_drag = entry.clone();
-            attach_drag_source(&row, move || Some(vec![e_drag.clone()]));
+            attach_drag_source(&row, move || Some(vec![e_drag.clone()]), Rc::new(|_| {}));
             if entry.is_dir {
                 let d_path = entry.path.clone();
                 attach_row_drop_target(&row, move || Some(d_path.clone()), self.callbacks.on_drop.clone());
