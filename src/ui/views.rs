@@ -75,6 +75,7 @@ fn attach_drag_source(
 ) {
     let drag = gtk4::DragSource::builder()
         .actions(gdk::DragAction::COPY | gdk::DragAction::MOVE | gdk::DragAction::LINK)
+        .propagation_phase(gtk4::PropagationPhase::Capture)
         .build();
 
     let getter = Rc::new(entry_getter);
@@ -407,20 +408,27 @@ impl FileViews {
                 .vexpand(true)
                 .css_classes(["name-cell"])
                 .build();
+            let drag_box = gtk4::Box::builder()
+                .spacing(10)
+                .halign(gtk4::Align::Start)
+                .valign(gtk4::Align::Center)
+                .build();
             let img = gtk4::Image::builder().pixel_size(20).build();
             let lbl = gtk4::Label::builder()
                 .xalign(0.0)
                 .ellipsize(pango::EllipsizeMode::Middle)
-                .hexpand(true)
                 .build();
+            drag_box.append(&img);
+            drag_box.append(&lbl);
+            let spacer = gtk4::Box::builder().hexpand(true).build();
             let tag_box = gtk4::Box::builder()
                 .spacing(4)
                 .halign(gtk4::Align::End)
                 .valign(gtk4::Align::Center)
                 .visible(false)
                 .build();
-            hbox.append(&img);
-            hbox.append(&lbl);
+            hbox.append(&drag_box);
+            hbox.append(&spacer);
             hbox.append(&tag_box);
             li.set_child(Some(&hbox));
 
@@ -433,16 +441,21 @@ impl FileViews {
             let sel_drag = sel_c.clone();
             let store_drag = store_c.clone();
             let er_drag = entry_rc.clone();
-            attach_drag_source(&hbox, move || {
+            attach_drag_source(&drag_box, move || {
                 let clicked = er_drag.borrow().clone()?;
-                let selected = selected_entries_from(&sel_drag, &store_drag);
-                // Only start Drag & Drop when dragging an already-selected item;
-                // dragging an unselected item falls through to rubberband selection.
-                if selected.iter().any(|e| e.path == clicked.path) {
-                    Some(selected)
-                } else {
-                    None
+                let mut selected = selected_entries_from(&sel_drag, &store_drag);
+                if !selected.iter().any(|e| e.path == clicked.path) {
+                    for i in 0..store_drag.n_items() {
+                        if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                            if obj.borrow::<FileEntry>().path == clicked.path {
+                                sel_drag.select_item(i, true);
+                                break;
+                            }
+                        }
+                    }
+                    selected = vec![clicked];
                 }
+                Some(selected)
             });
 
             let er_drop = entry_rc.clone();
@@ -461,7 +474,8 @@ impl FileViews {
             let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
             let entry = obj.borrow::<FileEntry>().clone();
             let hbox = li.child().unwrap().downcast::<gtk4::Box>().unwrap();
-            let img = hbox.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
+            let drag_box = hbox.first_child().unwrap().downcast::<gtk4::Box>().unwrap();
+            let img = drag_box.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
             let lbl = img.next_sibling().unwrap().downcast::<gtk4::Label>().unwrap();
             let tag_box = hbox.last_child().unwrap().downcast::<gtk4::Box>().unwrap();
 
@@ -614,20 +628,27 @@ impl FileViews {
             attach_cell_context(&outer, &sel_c, &store_c, &entry_rc, &cb.on_context_menu, &st_ref);
             attach_middle_tab(&outer, &entry_rc, &cb.on_open_tab);
 
-            let sel_drag = sel_c.clone();
-            let store_drag = store_c.clone();
-            let er_drag = entry_rc.clone();
-            attach_drag_source(&outer, move || {
-                let clicked = er_drag.borrow().clone()?;
-                let selected = selected_entries_from(&sel_drag, &store_drag);
-                // Only start Drag & Drop when dragging an already-selected item;
-                // dragging an unselected item falls through to rubberband selection.
-                if selected.iter().any(|e| e.path == clicked.path) {
+            for drag_target in [icon_wrap.upcast_ref::<gtk4::Widget>(), lbl.upcast_ref::<gtk4::Widget>()] {
+                let sel_drag = sel_c.clone();
+                let store_drag = store_c.clone();
+                let er_drag = entry_rc.clone();
+                attach_drag_source(drag_target, move || {
+                    let clicked = er_drag.borrow().clone()?;
+                    let mut selected = selected_entries_from(&sel_drag, &store_drag);
+                    if !selected.iter().any(|e| e.path == clicked.path) {
+                        for i in 0..store_drag.n_items() {
+                            if let Some(obj) = store_drag.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                                if obj.borrow::<FileEntry>().path == clicked.path {
+                                    sel_drag.select_item(i, true);
+                                    break;
+                                }
+                            }
+                        }
+                        selected = vec![clicked];
+                    }
                     Some(selected)
-                } else {
-                    None
-                }
-            });
+                });
+            }
 
             let er_drop = entry_rc.clone();
             attach_row_drop_target(
