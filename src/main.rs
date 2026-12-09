@@ -61,9 +61,14 @@ fn main() -> glib::ExitCode {
 
     configure_gsk_renderer();
 
+    let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
+    if env::var_os("LFILES_NON_UNIQUE").is_some() {
+        flags |= gio::ApplicationFlags::NON_UNIQUE;
+    }
+
     let app = adw::Application::builder()
         .application_id(ui::window::APP_ID)
-        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .flags(flags)
         .build();
 
     let active_win: Rc<RefCell<Option<Rc<ui::window::AppWindow>>>> = Rc::new(RefCell::new(None));

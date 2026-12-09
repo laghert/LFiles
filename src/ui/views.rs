@@ -472,6 +472,15 @@ impl FileViews {
             drag_box.append(&img);
             drag_box.append(&lbl);
             let spacer = gtk4::Box::builder().hexpand(true).build();
+            let sp_click = gtk4::GestureClick::builder().button(1).build();
+            let sel_sp = sel_c.clone();
+            sp_click.connect_released(move |g, n_press, _, _| {
+                if n_press == 1 {
+                    g.set_state(gtk4::EventSequenceState::Claimed);
+                    sel_sp.unselect_all();
+                }
+            });
+            spacer.add_controller(sp_click);
             let tag_box = gtk4::Box::builder()
                 .spacing(4)
                 .halign(gtk4::Align::End)
@@ -798,6 +807,18 @@ impl FileViews {
                 cb_menu(x, y, false);
             });
             w.add_controller(bg_click);
+
+            // Click on empty background unselects active items
+            let bg_unselect = gtk4::GestureClick::builder().button(1).build();
+            let sel_un = self.selection.clone();
+            let ms_un = self.miller_selected.clone();
+            bg_unselect.connect_released(move |_, n_press, _, _| {
+                if n_press == 1 {
+                    sel_un.unselect_all();
+                    *ms_un.borrow_mut() = None;
+                }
+            });
+            w.add_controller(bg_unselect);
         }
     }
 

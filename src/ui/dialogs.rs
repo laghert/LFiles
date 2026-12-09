@@ -533,21 +533,116 @@ pub fn show_audio_tags_dialog(parent: &adw::ApplicationWindow, path: &Path) {
 
 pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) {
     let win = adw::Dialog::builder()
-                .title(&format!("Właściwości — {}", entry.name))
-        .content_width(480)
-        .content_height(460)
-                .build();
+        .title(&format!("Właściwości — {}", entry.name))
+        .content_width(540)
+        .content_height(620)
+        .build();
 
     let tv = adw::ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
     tv.add_top_bar(&adw::HeaderBar::new());
-    let list = gtk4::ListBox::builder()
-        .css_classes(["boxed-list"])
-        .selection_mode(gtk4::SelectionMode::None)
+
+    let outer = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(12)
         .margin_top(16)
         .margin_bottom(16)
         .margin_start(16)
         .margin_end(16)
+        .build();
+
+    let ext = entry
+        .path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let is_video = !entry.is_dir
+        && (entry.content_type.starts_with("video/")
+            || matches!(ext.as_str(), "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" | "wmv" | "ts"));
+    let is_image = !entry.is_dir
+        && (entry.content_type.starts_with("image/")
+            || matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tiff" | "tif" | "svg" | "heic" | "avif"));
+    let is_audio = !entry.is_dir
+        && (entry.content_type.starts_with("audio/")
+            || matches!(ext.as_str(), "mp3" | "flac" | "ogg" | "opus" | "wav" | "m4a" | "aac" | "aiff"));
+    let is_pdf = !entry.is_dir && (ext == "pdf" || entry.content_type == "application/pdf");
+    let is_archive = !entry.is_dir && tools::is_archive(&entry.path);
+
+    // 1. Visual hero card (thumbnail / video frame / PDF page / cover / icon)
+    let hero = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(10)
+        .css_classes(["prop-hero"])
+        .build();
+
+    let preview_wrap = gtk4::Box::builder()
+        .halign(gtk4::Align::Center)
+        .valign(gtk4::Align::Center)
+        .build();
+    let pic = gtk4::Picture::builder()
+        .can_shrink(true)
+        .content_fit(gtk4::ContentFit::Contain)
+        .height_request(180)
+        .css_classes(["prop-thumb"])
+        .visible(false)
+        .build();
+    let hero_icon = gtk4::Image::from_gicon(&crate::ui::quicklook::icon_for_entry(entry));
+    hero_icon.set_pixel_size(72);
+    preview_wrap.append(&pic);
+    preview_wrap.append(&hero_icon);
+
+    let title_lbl = gtk4::Label::builder()
+        .label(&entry.name)
+        .halign(gtk4::Align::Center)
+        .wrap(true)
+        .css_classes(["title-3"])
+        .build();
+    let sub_lbl = gtk4::Label::builder()
+        .label(if entry.is_dir { "Folder" } else { &entry.content_type })
+        .halign(gtk4::Align::Center)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    hero.append(&preview_wrap);
+    hero.append(&title_lbl);
+    hero.append(&sub_lbl);
+
+    // Highlighted stat cards row
+    let stats_flow = gtk4::FlowBox::builder()
+        .selection_mode(gtk4::SelectionMode::None)
+        .homogeneous(false)
+        .column_spacing(8)
+        .row_spacing(8)
+        .max_children_per_line(4)
+        .halign(gtk4::Align::Center)
+        .build();
+    let add_stat = |flow: &gtk4::FlowBox, label: &str, val: &str| -> gtk4::Label {
+        let card = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(2)
+            .css_classes(["prop-stat-card"])
+            .build();
+        let v_lbl = gtk4::Label::builder()
+            .label(val)
+            .halign(gtk4::Align::Start)
+            .css_classes(["prop-stat-value"])
+            .build();
+        let k_lbl = gtk4::Label::builder()
+            .label(label)
+            .halign(gtk4::Align::Start)
+            .css_classes(["prop-stat-label"])
+            .build();
+        card.append(&v_lbl);
+        card.append(&k_lbl);
+        flow.insert(&card, -1);
+        v_lbl
+    };
+    hero.append(&stats_flow);
+    outer.append(&hero);
+
+    let list = gtk4::ListBox::builder()
+        .css_classes(["boxed-list"])
+        .selection_mode(gtk4::SelectionMode::None)
         .build();
 
     let add_row = |k: &str, v: &str| -> adw::ActionRow {
@@ -568,20 +663,15 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
         .unwrap_or_else(|| "/".to_string());
     add_row("Lokalizacja", &parent_loc);
     add_row("Pełna ścieżka", &entry.path.to_string_lossy());
-    add_row(
-        "Typ",
-        if entry.is_dir {
-            "Folder (inode/directory)"
-        } else {
-            &entry.content_type
-        },
-    );
 
     if entry.is_dir {
-        let contents_row = add_row("Zawartość", "Obliczanie…");
+        let stat_cnt = add_stat(&stats_flow, "Elementy", "…");
+        let stat_size = add_stat(&stats_flow, "Rozmiar", "…");
         if let Some(free) = crate::fileops::free_space(&entry.path) {
+            add_stat(&stats_flow, "Wolne miejsce", &human_size(free));
             add_row("Wolne miejsce", &human_size(free));
         }
+        let contents_row = add_row("Zawartość", "Obliczanie…");
         let dir_path = entry.path.clone();
         let row_c = contents_row.clone();
         glib::MainContext::default().spawn_local(async move {
@@ -610,9 +700,182 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
                 return;
             };
             row_c.set_subtitle(&format!("{count} elementów, łącznie {}", human_size(bytes)));
+            stat_cnt.set_text(&count.to_string());
+            stat_size.set_text(&human_size(bytes));
         });
     } else {
+        add_stat(&stats_flow, "Rozmiar", &human_size(entry.size));
         add_row("Rozmiar", &format!("{} ({} B)", human_size(entry.size), entry.size));
+    }
+
+    // Type-specific rich inspection
+    if is_image {
+        pic.set_filename(Some(&entry.path));
+        pic.set_visible(true);
+        hero_icon.set_visible(false);
+        let fmt_name = ext.to_ascii_uppercase();
+        add_stat(&stats_flow, "Format", if fmt_name.is_empty() { "IMG" } else { &fmt_name });
+        if let Some((fmt, w, h)) = gtk4::gdk_pixbuf::Pixbuf::file_info(&entry.path) {
+            let dim = format!("{w} × {h} px");
+            add_stat(&stats_flow, "Rozdzielczość", &dim);
+            add_row("Wymiary obrazu", &dim);
+            if let Some(fname) = fmt.name() {
+                add_row("Format obrazu", &fname);
+            }
+        }
+    } else if is_video {
+        let stat_res = add_stat(&stats_flow, "Rozdzielczość", "…");
+        let stat_codec = add_stat(&stats_flow, "Kodek", "…");
+        let stat_fps = add_stat(&stats_flow, "Klatkaż", "…");
+        let stat_dur = add_stat(&stats_flow, "Czas", "…");
+
+        let vp = entry.path.clone();
+        let pic_c = pic.clone();
+        let icon_c = hero_icon.clone();
+        let list_c = list.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let vp2 = vp.clone();
+            let Ok((frame, info_opt)) = gio::spawn_blocking(move || {
+                (tools::extract_video_frame(&vp2), tools::probe_video_info(&vp2))
+            })
+            .await
+            else {
+                return;
+            };
+            if let Some(frame_path) = frame {
+                pic_c.set_filename(Some(&frame_path));
+                pic_c.set_visible(true);
+                icon_c.set_visible(false);
+            }
+            if let Some(info) = info_opt {
+                if info.width > 0 && info.height > 0 {
+                    stat_res.set_text(&format!("{}×{}", info.width, info.height));
+                }
+                if !info.v_codec.is_empty() {
+                    stat_codec.set_text(&info.v_codec.to_ascii_uppercase());
+                }
+                if !info.fps_str.is_empty() {
+                    stat_fps.set_text(&info.fps_str);
+                }
+                if !info.duration_str.is_empty() {
+                    stat_dur.set_text(&info.duration_str);
+                }
+                if !info.format_name.is_empty() {
+                    list_c.append(&adw::ActionRow::builder().title("Kontener").subtitle(&info.format_name).subtitle_selectable(true).build());
+                }
+                if info.bitrate_kbps > 0 {
+                    list_c.append(&adw::ActionRow::builder().title("Bitrate całkowity").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
+                }
+                if !info.v_profile.is_empty() || !info.pix_fmt.is_empty() {
+                    list_c.append(&adw::ActionRow::builder().title("Profil / Przestrzeń barw").subtitle(&format!("{} · {}", info.v_profile, info.pix_fmt)).build());
+                }
+                if !info.a_codec.is_empty() {
+                    list_c.append(&adw::ActionRow::builder().title("Strumień audio").subtitle(&format!("{} · {} ch · {}", info.a_codec.to_ascii_uppercase(), info.a_channels, info.a_sample_rate)).build());
+                }
+            }
+        });
+    } else if is_audio {
+        let stat_dur = add_stat(&stats_flow, "Czas", "…");
+        let stat_codec = add_stat(&stats_flow, "Kodek", "…");
+        let stat_sr = add_stat(&stats_flow, "Próbkowanie", "…");
+
+        let ap = entry.path.clone();
+        let pic_c = pic.clone();
+        let icon_c = hero_icon.clone();
+        let list_c = list.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let ap2 = ap.clone();
+            let Ok((cover, info_opt, tags)) = gio::spawn_blocking(move || {
+                (tools::extract_audio_cover(&ap2), tools::probe_video_info(&ap2), tools::read_audio_tags(&ap2))
+            })
+            .await
+            else {
+                return;
+            };
+            if let Some(cp) = cover {
+                pic_c.set_filename(Some(&cp));
+                pic_c.set_visible(true);
+                icon_c.set_visible(false);
+            }
+            if let Some(info) = info_opt {
+                if !info.duration_str.is_empty() {
+                    stat_dur.set_text(&info.duration_str);
+                }
+                if !info.a_codec.is_empty() {
+                    stat_codec.set_text(&info.a_codec.to_ascii_uppercase());
+                }
+                if !info.a_sample_rate.is_empty() {
+                    stat_sr.set_text(&info.a_sample_rate);
+                }
+                if info.bitrate_kbps > 0 {
+                    list_c.append(&adw::ActionRow::builder().title("Bitrate").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
+                }
+            }
+            if !tags.title.is_empty() {
+                list_c.append(&adw::ActionRow::builder().title("Tytuł utworu").subtitle(&tags.title).subtitle_selectable(true).build());
+            }
+            if !tags.artist.is_empty() {
+                list_c.append(&adw::ActionRow::builder().title("Artysta").subtitle(&tags.artist).subtitle_selectable(true).build());
+            }
+            if !tags.album.is_empty() {
+                list_c.append(&adw::ActionRow::builder().title("Album").subtitle(&tags.album).subtitle_selectable(true).build());
+            }
+        });
+    } else if is_pdf {
+        let stat_pages = add_stat(&stats_flow, "Strony", "…");
+        let stat_ver = add_stat(&stats_flow, "PDF", "…");
+        let pp = entry.path.clone();
+        let pic_c = pic.clone();
+        let icon_c = hero_icon.clone();
+        let list_c = list.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let pp2 = pp.clone();
+            let Ok((img_res, details)) = gio::spawn_blocking(move || {
+                (tools::render_pdf_preview(&pp2), tools::probe_pdf_details(&pp2))
+            })
+            .await
+            else {
+                return;
+            };
+            if let Ok(p) = img_res {
+                pic_c.set_filename(Some(&p));
+                pic_c.set_visible(true);
+                icon_c.set_visible(false);
+            }
+            for (k, v) in details {
+                if k == "Liczba stron" {
+                    stat_pages.set_text(&v);
+                } else if k == "Wersja PDF" {
+                    stat_ver.set_text(&v);
+                }
+                list_c.append(&adw::ActionRow::builder().title(&k).subtitle(&v).subtitle_selectable(true).build());
+            }
+        });
+    } else if is_archive {
+        let stat_cnt = add_stat(&stats_flow, "Pliki", "…");
+        let stat_unpacked = add_stat(&stats_flow, "Po wypakowaniu", "…");
+        let ap = entry.path.clone();
+        let raw_size = entry.size;
+        let list_c = list.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let Ok(Ok(items)) = gio::spawn_blocking(move || tools::list_archive(&ap)).await else {
+                return;
+            };
+            let files_only: Vec<_> = items.iter().filter(|i| !i.is_dir).collect();
+            let unpacked: u64 = files_only.iter().map(|i| i.size).sum();
+            stat_cnt.set_text(&files_only.len().to_string());
+            stat_unpacked.set_text(&human_size(unpacked));
+            if unpacked > 0 && raw_size > 0 {
+                let ratio = (raw_size as f64 / unpacked as f64) * 100.0;
+                list_c.append(&adw::ActionRow::builder().title("Stopień kompresji").subtitle(&format!("{ratio:.1}% oryginalnego rozmiaru")).build());
+            }
+        });
+    } else if !entry.is_dir && entry.size <= 2 * 1024 * 1024 && (entry.content_type.starts_with("text/") || matches!(ext.as_str(), "rs" | "py" | "js" | "ts" | "toml" | "json" | "md" | "sh" | "css" | "html" | "txt" | "yml" | "yaml")) {
+        if let Ok(txt) = fs::read_to_string(&entry.path) {
+            let lines = txt.lines().count();
+            add_stat(&stats_flow, "Linie kodu", &lines.to_string());
+            add_stat(&stats_flow, "Znaki", &txt.chars().count().to_string());
+        }
     }
 
     if let Ok(meta) = fs::symlink_metadata(&entry.path) {
@@ -639,14 +902,8 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
     }
     add_row("Zmodyfikowano", &format_date(entry.mtime));
 
-    if !entry.is_dir {
-        let media_info = tools::read_media_info(&entry.path);
-        if !media_info.is_empty() {
-            add_row("Metadane (ffprobe)", &media_info);
-        }
-    }
-
-    tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build()));
+    outer.append(&list);
+    tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&outer).vexpand(true).build()));
     win.set_child(Some(&tv));
     win.present(Some(parent));
 }
@@ -1292,4 +1549,374 @@ pub fn show_drive_properties_dialog(
     let anim = adw::TimedAnimation::new(&chart, 0.0, 1.0, 650, target);
     anim.set_easing(adw::Easing::EaseOutCubic);
     anim.play();
+}
+
+pub fn show_video_convert_dialog(
+    parent: &adw::ApplicationWindow,
+    path: &Path,
+    on_done: impl Fn(PathBuf) + 'static,
+) {
+    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("wideo");
+    let win = adw::Dialog::builder()
+        .title(&format!("Konwerter i kompresja wideo — {fname}"))
+        .content_width(580)
+        .content_height(640)
+        .build();
+
+    let tv = adw::ToolbarView::new();
+    tv.add_css_class("lfiles-popup-body");
+    tv.add_top_bar(&adw::HeaderBar::new());
+
+    let gpu = Rc::new(tools::detect_gpu_video_support());
+    let vinfo = tools::probe_video_info(path);
+    let duration_secs = vinfo.as_ref().map(|i| i.duration_secs).unwrap_or(0.0);
+
+    let vbox = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(12)
+        .margin_top(16)
+        .margin_bottom(16)
+        .margin_start(16)
+        .margin_end(16)
+        .build();
+
+    // Source summary + GPU badge
+    let info_line = if let Some(ref i) = vinfo {
+        format!(
+            "{}×{} · {} · {} · {} · {} kbps",
+            i.width,
+            i.height,
+            i.v_codec.to_ascii_uppercase(),
+            if i.fps_str.is_empty() { "—" } else { &i.fps_str },
+            i.duration_str,
+            i.bitrate_kbps
+        )
+    } else {
+        "Plik wideo".to_string()
+    };
+    let top_row = gtk4::Box::builder().spacing(8).build();
+    let src_lbl = gtk4::Label::builder()
+        .label(&info_line)
+        .hexpand(true)
+        .xalign(0.0)
+        .css_classes(["dim-label", "caption"])
+        .build();
+    let hw_badge = gtk4::Label::builder()
+        .label(&gpu.gpu_label)
+        .css_classes([if gpu.has_nvenc || gpu.has_vaapi { "gpu-badge-ok" } else { "gpu-badge-cpu" }])
+        .build();
+    top_row.append(&src_lbl);
+    top_row.append(&hw_badge);
+    vbox.append(&top_row);
+
+    let list = gtk4::ListBox::builder()
+        .css_classes(["boxed-list"])
+        .selection_mode(gtk4::SelectionMode::None)
+        .build();
+
+    let codec_keys = ["h264", "h265", "prores", "vp9", "av1"];
+    let codec_labels: Vec<String> = [
+        ("h264", "H.264 / AVC"),
+        ("h265", "H.265 / HEVC"),
+        ("prores", "Apple ProRes"),
+        ("vp9", "VP9 (WebM)"),
+        ("av1", "AV1"),
+    ]
+    .iter()
+    .map(|(k, name)| {
+        if let Some(hw) = gpu.supports_gpu_for(k) {
+            format!("{name}  [GPU: {hw}]")
+        } else {
+            format!("{name}  [CPU]")
+        }
+    })
+    .collect();
+    let codec_refs: Vec<&str> = codec_labels.iter().map(|s| s.as_str()).collect();
+    let codec_row = adw::ComboRow::builder()
+        .title("Kodek wideo")
+        .model(&gtk4::StringList::new(&codec_refs))
+        .selected(0)
+        .build();
+    list.append(&codec_row);
+
+    let engine_row = adw::ComboRow::builder()
+        .title("Silnik kodowania")
+        .model(&gtk4::StringList::new(&["Karta graficzna (GPU)", "Procesor (CPU)"]))
+        .selected(if gpu.has_nvenc || gpu.has_vaapi { 0 } else { 1 })
+        .build();
+    list.append(&engine_row);
+
+    let profile_row = adw::ComboRow::builder()
+        .title("Profil kodeka")
+        .model(&gtk4::StringList::new(&["High (zalecany)", "Main", "Baseline"]))
+        .selected(0)
+        .build();
+    list.append(&profile_row);
+
+    let container_row = adw::ComboRow::builder()
+        .title("Kontener wyjściowy")
+        .model(&gtk4::StringList::new(&["mp4", "mkv", "mov", "webm"]))
+        .selected(0)
+        .build();
+    list.append(&container_row);
+
+    let res_row = adw::ComboRow::builder()
+        .title("Rozdzielczość (Skalowanie)")
+        .model(&gtk4::StringList::new(&[
+            "Oryginał",
+            "2160p (4K)",
+            "1440p (2K)",
+            "1080p (Full HD)",
+            "720p (HD)",
+            "480p",
+            "360p",
+        ]))
+        .selected(0)
+        .build();
+    list.append(&res_row);
+
+    let fps_row = adw::ComboRow::builder()
+        .title("Klatkaż (FPS)")
+        .model(&gtk4::StringList::new(&["Oryginał", "60 fps", "30 fps", "24 fps", "15 fps"]))
+        .selected(0)
+        .build();
+    list.append(&fps_row);
+
+    let quality_row = adw::SpinRow::with_range(14.0, 40.0, 1.0);
+    quality_row.set_title("Jakość / Kompresja (CRF / CQ)");
+    quality_row.set_subtitle("Niższa wartość = lepsza jakość, większy plik (23 = balans, 28 = mocna kompresja)");
+    quality_row.set_value(24.0);
+    list.append(&quality_row);
+
+    let audio_row = adw::ComboRow::builder()
+        .title("Ścieżka audio")
+        .model(&gtk4::StringList::new(&[
+            "Kopiuj bez zmian",
+            "AAC 192 kbps",
+            "Opus 128 kbps",
+            "PCM 16-bit (ProRes/MOV)",
+            "Usuń dźwięk",
+        ]))
+        .selected(0)
+        .build();
+    list.append(&audio_row);
+
+    vbox.append(&list);
+
+    // Sync profile/container/GPU hint when codec or engine changes
+    let update_hints = {
+        let gpu_c = gpu.clone();
+        let codec_r = codec_row.clone();
+        let eng_r = engine_row.clone();
+        let prof_r = profile_row.clone();
+        let cont_r = container_row.clone();
+        let aud_r = audio_row.clone();
+        move |sync_defaults: bool| {
+            let ck = codec_keys[codec_r.selected() as usize];
+            let use_gpu = eng_r.selected() == 0;
+            if let Some(hw) = gpu_c.supports_gpu_for(ck) {
+                if use_gpu {
+                    eng_r.set_subtitle(&format!("Aktywny enkoder sprzętowy: {hw}"));
+                } else {
+                    eng_r.set_subtitle(&format!("Wybrano CPU (karta wspiera: {hw})"));
+                }
+            } else {
+                eng_r.set_subtitle("Ten kodek / sprzęt użyje kodowania programowego (CPU)");
+            }
+            if sync_defaults {
+                match ck {
+                    "prores" => {
+                        prof_r.set_model(Some(&gtk4::StringList::new(&[
+                            "422 Standard (profil 2)",
+                            "422 HQ (profil 3)",
+                            "422 LT (profil 1)",
+                            "422 Proxy (profil 0)",
+                        ])));
+                        cont_r.set_selected(2); // mov
+                        aud_r.set_selected(3); // pcm
+                    }
+                    "h265" => {
+                        prof_r.set_model(Some(&gtk4::StringList::new(&["Main (8-bit)", "Main 10-bit"])));
+                        cont_r.set_selected(0);
+                    }
+                    "vp9" => {
+                        prof_r.set_model(Some(&gtk4::StringList::new(&["Standard"])));
+                        cont_r.set_selected(3); // webm
+                    }
+                    "av1" => {
+                        prof_r.set_model(Some(&gtk4::StringList::new(&["Main"])));
+                        cont_r.set_selected(1); // mkv
+                    }
+                    _ => {
+                        prof_r.set_model(Some(&gtk4::StringList::new(&["High (zalecany)", "Main", "Baseline"])));
+                        cont_r.set_selected(0);
+                    }
+                }
+            }
+        }
+    };
+    update_hints(false);
+    let uh1 = update_hints.clone();
+    codec_row.connect_selected_notify(move |_| uh1(true));
+    let uh2 = update_hints;
+    engine_row.connect_selected_notify(move |_| uh2(false));
+
+    // Live progress area
+    let prog_box = gtk4::Box::builder()
+        .orientation(gtk4::Orientation::Vertical)
+        .spacing(6)
+        .css_classes(["prop-hero"])
+        .build();
+    let prog_bar = gtk4::ProgressBar::builder()
+        .show_text(true)
+        .text("Gotowy do konwersji")
+        .build();
+    let prog_status = gtk4::Label::builder()
+        .label("Wybierz parametry i kliknij Kompresuj / Konwertuj.")
+        .xalign(0.0)
+        .wrap(true)
+        .css_classes(["dim-label", "caption", "numeric"])
+        .build();
+    prog_box.append(&prog_bar);
+    prog_box.append(&prog_status);
+    vbox.append(&prog_box);
+
+    let act_row = gtk4::Box::builder()
+        .spacing(8)
+        .halign(gtk4::Align::End)
+        .build();
+    let cancel_b = gtk4::Button::builder().label("Zamknij").build();
+    let w_c = win.clone();
+    cancel_b.connect_clicked(move |_| {
+        w_c.close();
+    });
+
+    let go_b = gtk4::Button::builder()
+        .label("Kompresuj / Konwertuj")
+        .css_classes(["suggested-action"])
+        .build();
+    act_row.append(&cancel_b);
+    act_row.append(&go_b);
+    vbox.append(&act_row);
+
+    let p_in = path.to_path_buf();
+    let on_done_rc = Rc::new(on_done);
+    let gpu_run = gpu.clone();
+    let go_c = go_b.clone();
+    let w_done = win.clone();
+    let pb_c = prog_bar.clone();
+    let ps_c = prog_status.clone();
+
+    go_b.connect_clicked(move |_| {
+        let ck = codec_keys[codec_row.selected() as usize].to_string();
+        let use_gpu = engine_row.selected() == 0;
+        let prof_idx = profile_row.selected();
+        let profile = match ck.as_str() {
+            "prores" => match prof_idx {
+                0 => "2",
+                1 => "3",
+                2 => "1",
+                _ => "0",
+            },
+            "h265" => if prof_idx == 1 { "main10" } else { "main" },
+            "h264" => match prof_idx {
+                1 => "main",
+                2 => "baseline",
+                _ => "high",
+            },
+            _ => "main",
+        }
+        .to_string();
+        let container = ["mp4", "mkv", "mov", "webm"][container_row.selected() as usize].to_string();
+        let target_height = [None, Some(2160), Some(1440), Some(1080), Some(720), Some(480), Some(360)]
+            [res_row.selected() as usize];
+        let target_fps = [None, Some(60), Some(30), Some(24), Some(15)][fps_row.selected() as usize];
+        let quality = quality_row.value().round() as u32;
+        let audio_mode = ["copy", "aac_192", "opus_128", "pcm", "none"][audio_row.selected() as usize].to_string();
+
+        let stem = p_in.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+        let parent_dir = p_in.parent().unwrap_or(Path::new("/tmp"));
+        let mut out_path = parent_dir.join(format!("{stem}_{ck}.{container}"));
+        let mut idx = 2usize;
+        while out_path.exists() {
+            out_path = parent_dir.join(format!("{stem}_{ck}_{idx}.{container}"));
+            idx += 1;
+        }
+
+        let opts = tools::VideoConvertOptions {
+            codec: ck,
+            profile,
+            use_gpu,
+            container,
+            quality,
+            target_fps,
+            target_height,
+            audio_mode,
+        };
+
+        go_c.set_sensitive(false);
+        pb_c.set_fraction(0.02);
+        pb_c.set_text(Some("2%"));
+        ps_c.set_text("Przygotowywanie potoku ffmpeg…");
+
+        let p_src = p_in.clone();
+        let p_dst = out_path.clone();
+        let gpu_bg = (*gpu_run).clone();
+        let pb_ui = pb_c.clone();
+        let ps_ui = ps_c.clone();
+        let go_ui = go_c.clone();
+        let w_ui = w_done.clone();
+        let cb_done = on_done_rc.clone();
+
+        glib::MainContext::default().spawn_local(async move {
+            let (tx, rx) = std::sync::mpsc::channel::<(f64, String)>();
+            let pb_poll = pb_ui.clone();
+            let ps_poll = ps_ui.clone();
+            let source_id = glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+                let mut last: Option<(f64, String)> = None;
+                while let Ok(item) = rx.try_recv() {
+                    last = Some(item);
+                }
+                if let Some((frac, msg)) = last {
+                    pb_poll.set_fraction(frac.clamp(0.0, 1.0));
+                    pb_poll.set_text(Some(&format!("{:.0}%", (frac * 100.0).clamp(0.0, 100.0))));
+                    ps_poll.set_text(&msg);
+                }
+                glib::ControlFlow::Continue
+            });
+
+            let res = gio::spawn_blocking(move || {
+                tools::convert_video_with_progress(&p_src, &p_dst, &opts, &gpu_bg, duration_secs, |frac, msg| {
+                    let _ = tx.send((frac, msg));
+                })
+            })
+            .await;
+
+            source_id.remove();
+            go_ui.set_sensitive(true);
+            match res {
+                Ok(Ok(saved)) => {
+                    pb_ui.set_fraction(1.0);
+                    pb_ui.set_text(Some("100%"));
+                    send_island_toast(
+                        "Konwersja wideo zakończona",
+                        saved.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                        "video-x-generic-symbolic",
+                    );
+                    cb_done(saved);
+                    w_ui.close();
+                }
+                Ok(Err(e)) => {
+                    ps_ui.set_text(&format!("Błąd: {e}"));
+                }
+                Err(_) => {
+                    ps_ui.set_text("Błąd wątku konwersji");
+                }
+            }
+        });
+    });
+
+    tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&vbox).vexpand(true).build()));
+    win.set_child(Some(&tv));
+    win.present(Some(parent));
 }

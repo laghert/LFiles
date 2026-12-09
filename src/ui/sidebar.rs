@@ -440,6 +440,7 @@ impl Sidebar {
         name: &str,
         mount_path: &std::path::Path,
         mount: Option<&gio::Mount>,
+        size_override: Option<(u64, u64)>,
         on_drop: &Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>,
     ) {
         let row = gtk4::ListBoxRow::new();
@@ -521,10 +522,19 @@ impl Sidebar {
         outer.append(&top);
 
         // Disk usage % bar
-        let f = gio::File::for_path(mount_path);
-        if let Ok(info) = f.query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE) {
-            let total = info.attribute_uint64("filesystem::size");
-            let free = info.attribute_uint64("filesystem::free");
+        let sizes = if let Some((used, total)) = size_override {
+            Some((total.saturating_sub(used), total))
+        } else {
+            let f = gio::File::for_path(mount_path);
+            f.query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE)
+                .ok()
+                .map(|info| {
+                    let total = info.attribute_uint64("filesystem::size");
+                    let free = info.attribute_uint64("filesystem::free");
+                    (free, total)
+                })
+        };
+        if let Some((free, total)) = sizes {
             if total > 0 {
                 let used = total.saturating_sub(free);
                 let frac = (used as f64 / total as f64).clamp(0.0, 1.0);
@@ -562,11 +572,31 @@ impl Sidebar {
             .borrow_mut()
             .retain(|it| it.row.parent().as_ref() != Some(self.list_devices.upcast_ref()));
 
+        if let Ok(demo) = std::env::var("LFILES_DEMO_DRIVES") {
+            for spec in demo.split(';').filter(|s| !s.trim().is_empty()) {
+                let parts: Vec<&str> = spec.split('|').collect();
+                if parts.len() >= 4 {
+                    let name = parts[0];
+                    let path = std::path::Path::new(parts[1]);
+                    let used: u64 = parts[2].parse().unwrap_or(0);
+                    let total: u64 = parts[3].parse().unwrap_or(1);
+                    let icon = if name.contains("NAS") || name.contains("Backup") {
+                        "network-server-symbolic"
+                    } else {
+                        "drive-harddisk-symbolic"
+                    };
+                    self.add_drive_row(Some(icon), None, name, path, None, Some((used, total)), on_drop);
+                }
+            }
+            return;
+        }
+
         self.add_drive_row(
             Some("drive-harddisk-symbolic"),
             None,
             "System plików (/)",
             std::path::Path::new("/"),
+            None,
             None,
             on_drop,
         );
@@ -588,7 +618,7 @@ impl Sidebar {
                 }
                 let name = mount.name().to_string();
                 let icon = mount.icon();
-                self.add_drive_row(None, Some(&icon), &name, &p, Some(&mount), on_drop);
+                self.add_drive_row(None, Some(&icon), &name, &p, Some(&mount), None, on_drop);
             }
         }
     }

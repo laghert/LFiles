@@ -558,6 +558,49 @@ impl AppWindow {
         aw.setup_actions();
 
         aw.new_tab(initial_loc);
+        if let Ok(mode) = std::env::var("LFILES_DEMO_MODE") {
+            let aw_demo = aw.clone();
+            let loc_demo = initial_loc.to_string();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(700), move || {
+                let demo_dir = PathBuf::from(&loc_demo);
+                match mode.as_str() {
+                    "grid" => {
+                        aw_demo.active_views().set_mode(ViewMode::Grid);
+                        aw_demo.preview_pane.revealer.set_reveal_child(true);
+                        if let Ok(entries) = crate::scanner::scan_dir(&demo_dir, false, crate::scanner::SortKey::Name, false) {
+                            if let Some(entry) = entries.into_iter().find(|e| e.name == "render_crystal_ui.png") {
+                                aw_demo.preview_pane.show_entry(Some(&entry));
+                            }
+                        }
+                    }
+                    "split" => {
+                        aw_demo.toggle_dual(true);
+                    }
+                    "columns" => {
+                        aw_demo.active_views().set_mode(ViewMode::Columns);
+                    }
+                    "video" => {
+                        let vp = demo_dir.join("trailer_4k_demo.mp4");
+                        dialogs::show_video_convert_dialog(&aw_demo.win, &vp, |_| {});
+                    }
+                    "props_video" => {
+                        if let Ok(entries) = crate::scanner::scan_dir(&demo_dir, false, crate::scanner::SortKey::Name, false) {
+                            if let Some(entry) = entries.into_iter().find(|e| e.name == "trailer_4k_demo.mp4") {
+                                dialogs::show_properties_dialog(&aw_demo.win, &entry);
+                            }
+                        }
+                    }
+                    "archive" => {
+                        let ap = demo_dir.join("backup_projektu.zip");
+                        dialogs::show_archive_dialog(&aw_demo.win, &ap, || {});
+                    }
+                    "drive" => {
+                        dialogs::show_drive_properties_dialog(&aw_demo.win, "System NVMe (256 GB)", std::path::Path::new("/"));
+                    }
+                    _ => {}
+                }
+            });
+        }
         aw
     }
 
@@ -1201,6 +1244,14 @@ impl AppWindow {
         }));
 
         let aw = self.clone();
+        add("video-convert", None, Box::new(move |_| {
+            if let Some(e) = aw.active_views().selected_entries().into_iter().next() {
+                let aw_c = aw.clone();
+                dialogs::show_video_convert_dialog(&aw.win, &e.path, move |_| aw_c.reload());
+            }
+        }));
+
+        let aw = self.clone();
         add(
             "file-tag",
             Some(glib::VariantTy::STRING),
@@ -1711,6 +1762,19 @@ impl AppWindow {
                 } else if tools::is_archive(&entry.path) {
                     root_box.append(&make_btn("package-x-generic-symbolic", "Przeglądaj archiwum (7-Zip)…", "win.browse-archive", true));
                     root_box.append(&make_btn("folder-download-symbolic", "Wypakuj tutaj", "win.extract-here", true));
+                } else if entry.content_type.starts_with("video/")
+                    || matches!(
+                        entry.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
+                        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" | "wmv" | "ts"
+                    )
+                {
+                    root_box.append(&make_btn("media-playback-start-symbolic", "Odtwórz wideo", "win.open", true));
+                    root_box.append(&make_btn(
+                        "video-x-generic-symbolic",
+                        "Konwertuj / Kompresuj wideo (GPU/CPU)…",
+                        "win.video-convert",
+                        true,
+                    ));
                 } else if tools::is_audio(&entry.path) {
                     root_box.append(&make_btn("media-playback-start-symbolic", "Odtwórz", "win.open", true));
                     root_box.append(&make_btn("audio-x-generic-symbolic", "Edytuj tagi audio…", "win.audio-tags", true));

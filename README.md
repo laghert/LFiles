@@ -42,17 +42,13 @@ Compared to the original Python Odysseus:
 
 ![LFiles File Browser](docs/captures/accueil.png)
 
-| Dual Panel (`F3`) | Miller Columns | Grid View |
+| Dual Panel (`F3`) | Video Converter (GPU/CPU) | Rich Video Properties |
 |---|---|---|
-| ![Dual panel](docs/captures/double-panneau.png) | ![Columns](docs/captures/colonnes.png) | ![Grid](docs/captures/grille.png) |
+| ![Dual panel](docs/captures/double-panneau.png) | ![Video Converter](docs/captures/video-converter.png) | ![Properties](docs/captures/proprietes.png) |
 
-| Archive Browser | PDF Watermark | Other Locations |
+| Archive Explorer (`F7`) | Animated Drive Usage Chart | Miller Columns |
 |---|---|---|
-| ![Archive](docs/captures/archive.png) | ![Watermark](docs/captures/filigrane.png) | ![Other locations](docs/captures/autres-emplacements.png) |
-
-| Batch Rename (`F2`) | Image Tools | Properties |
-|---|---|---|
-| ![Batch rename](docs/captures/renommage.png) | ![Image tools](docs/captures/outils-image.png) | ![Properties](docs/captures/proprietes.png) |
+| ![Archive](docs/captures/archive.png) | ![Drive chart](docs/captures/drive-chart.png) | ![Columns](docs/captures/colonnes.png) |
 
 ---
 
