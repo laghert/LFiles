@@ -1758,7 +1758,6 @@ impl AppWindow {
                     root_box.append(&make_btn("bookmark-new-symbolic", "Dodaj / usuń zakładkę", "win.bookmark-toggle", false));
                 } else if tools::is_jar(&entry.path) {
                     root_box.append(&make_btn("application-x-executable-symbolic", "Uruchom (.jar) w Java", "win.run-jar", true));
-                    root_box.append(&make_btn("application-x-addon-symbolic", "Otwórz za pomocą…", "win.open-with", false));
                 } else if tools::is_archive(&entry.path) {
                     root_box.append(&make_btn("package-x-generic-symbolic", "Przeglądaj archiwum (7-Zip)…", "win.browse-archive", true));
                     root_box.append(&make_btn("folder-download-symbolic", "Wypakuj tutaj", "win.extract-here", true));
@@ -1790,6 +1789,8 @@ impl AppWindow {
                 } else {
                     root_box.append(&make_btn("document-open-symbolic", "Otwórz", "win.open", true));
                     root_box.append(&make_btn("accessories-text-editor-symbolic", "Otwórz w edytorze", "win.open-editor", false));
+                }
+                if !entry.is_dir {
                     root_box.append(&make_btn("application-x-addon-symbolic", "Otwórz za pomocą…", "win.open-with", false));
                 }
             } else if sel.iter().all(|e| tools::is_pdf(&e.path)) {
