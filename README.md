@@ -72,8 +72,10 @@ Compared to the original Python Odysseus:
 - **Batch Rename (`F2`)**: Template-based renaming (`{name}`, `{n}`, `{01n}`, `{ext}`, etc.) and find/replace with live preview.
 - **Archive Explorer (`F7`)**: Browse `.zip`, `.7z`, `.tar.*`, `.rar` contents with live search filtering, item count/size summary, multi-selection, *Extract Selected*, and *Extract All*.
 - **Checksums**: Compute and verify MD5, SHA-1, SHA-256, and SHA-512 hashes.
-- **PDF & Media Tools**: PDF merge, split, compress, watermark; image resize/rotate/convert; audio tag editing; wallpaper setter for CrystalDE.
+- **PDF & Media Tools**: PDF merge, split, compress, watermark; image resize/rotate/convert; **GPU/CPU Video Converter** (`ffmpeg`); audio tag editing; rich type-aware Properties dialog; wallpaper setter for CrystalDE.
 - **Desktop & CrystalDE Integration**: Reads `~/.config/crystalde/config.toml` (`icon_theme`, accents, wallpaper updates), supports `org.freedesktop.FileManager1` over D-Bus, and integrates with CrystalDE Dynamic Island progress events.
+
+> **Documentation:** See **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** for a module-by-module architecture breakdown.
 
 ---
 
