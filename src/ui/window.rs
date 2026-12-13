@@ -1345,7 +1345,13 @@ impl AppWindow {
         if let Some(tag_key) = loc.strip_prefix("tag://") {
             let label = tags::tag_info(tag_key).map(|(l, _)| l).unwrap_or(tag_key);
             tab_title = format!("Tag: {label}");
-            let entries: Vec<FileEntry> = tags::paths_with_tag(tag_key)
+            let mut combined = tags::paths_with_tag(tag_key);
+            for fp in folder_colors::paths_with_color(tag_key) {
+                if !combined.contains(&fp) {
+                    combined.push(fp);
+                }
+            }
+            let entries: Vec<FileEntry> = combined
                 .iter()
                 .filter_map(|p| scanner::entry_from_path(p))
                 .collect();

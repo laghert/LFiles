@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 
 pub const TAGS: [(&str, &str, &str); 7] = [
     ("red", "Czerwony", "#ff3b30"),
@@ -26,12 +27,20 @@ fn tags_file() -> PathBuf {
     base.join("lfiles").join("tags.json")
 }
 
+static CACHE: OnceLock<RwLock<HashMap<String, Vec<String>>>> = OnceLock::new();
+
+fn cache() -> &'static RwLock<HashMap<String, Vec<String>>> {
+    CACHE.get_or_init(|| {
+        let map = fs::read_to_string(tags_file())
+            .ok()
+            .and_then(|raw| serde_json::from_str::<HashMap<String, Vec<String>>>(&raw).ok())
+            .unwrap_or_default();
+        RwLock::new(map)
+    })
+}
+
 pub fn load_all() -> HashMap<String, Vec<String>> {
-    let path = tags_file();
-    let Ok(raw) = fs::read_to_string(path) else {
-        return HashMap::new();
-    };
-    serde_json::from_str::<HashMap<String, Vec<String>>>(&raw).unwrap_or_default()
+    cache().read().map(|g| g.clone()).unwrap_or_default()
 }
 
 fn save_all(map: &HashMap<String, Vec<String>>) {
@@ -49,14 +58,18 @@ fn save_all(map: &HashMap<String, Vec<String>>) {
 
 pub fn get_tags(path: &Path) -> Vec<String> {
     let key = path.to_string_lossy();
-    load_all().get(key.as_ref()).cloned().unwrap_or_default()
+    cache()
+        .read()
+        .ok()
+        .and_then(|g| g.get(key.as_ref()).cloned())
+        .unwrap_or_default()
 }
 
 pub fn toggle_tag(paths: &[PathBuf], tag_key: &str) {
     if tag_info(tag_key).is_none() || paths.is_empty() {
         return;
     }
-    let mut map = load_all();
+    let Ok(mut map) = cache().write() else { return };
     let all_have = paths.iter().all(|p| {
         map.get(p.to_string_lossy().as_ref())
             .is_some_and(|v| v.iter().any(|t| t == tag_key))
@@ -77,7 +90,7 @@ pub fn toggle_tag(paths: &[PathBuf], tag_key: &str) {
 }
 
 pub fn clear_tags(paths: &[PathBuf]) {
-    let mut map = load_all();
+    let Ok(mut map) = cache().write() else { return };
     let mut changed = false;
     for p in paths {
         if map.remove(p.to_string_lossy().as_ref()).is_some() {

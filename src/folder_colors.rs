@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 
 pub const FOLDER_COLORS: [(&str, &str, &str); 7] = [
     ("blue", "Niebieski", "folder-blue"),
@@ -22,11 +23,20 @@ fn colors_file() -> PathBuf {
     base.join("lfiles").join("folder_colors.json")
 }
 
+static CACHE: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
+
+fn cache() -> &'static RwLock<HashMap<String, String>> {
+    CACHE.get_or_init(|| {
+        let map = fs::read_to_string(colors_file())
+            .ok()
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        RwLock::new(map)
+    })
+}
+
 pub fn load_all() -> HashMap<String, String> {
-    let Ok(raw) = fs::read_to_string(colors_file()) else {
-        return HashMap::new();
-    };
-    serde_json::from_str(&raw).unwrap_or_default()
+    cache().read().map(|g| g.clone()).unwrap_or_default()
 }
 
 fn save_all(map: &HashMap<String, String>) {
@@ -43,23 +53,39 @@ fn save_all(map: &HashMap<String, String>) {
 }
 
 pub fn get_icon_name(path: &Path) -> Option<String> {
-    let map = load_all();
-    let color = map.get(path.to_string_lossy().as_ref())?;
+    let guard = cache().read().ok()?;
+    let color = guard.get(path.to_string_lossy().as_ref())?;
     FOLDER_COLORS
         .iter()
         .find(|(k, _, _)| k == color)
         .map(|(_, _, icon)| (*icon).to_string())
 }
 
+pub fn paths_with_color(tag_key: &str) -> Vec<PathBuf> {
+    let color_key = match tag_key {
+        "gray" => "grey",
+        other => other,
+    };
+    let Ok(guard) = cache().read() else {
+        return Vec::new();
+    };
+    guard
+        .iter()
+        .filter(|(_, c)| c.as_str() == color_key)
+        .map(|(p, _)| PathBuf::from(p))
+        .filter(|p| p.exists())
+        .collect()
+}
+
 pub fn set_color(paths: &[PathBuf], color: Option<&str>) {
-    let mut map = load_all();
+    let Ok(mut guard) = cache().write() else { return };
     for p in paths {
         let k = p.to_string_lossy().to_string();
         if let Some(c) = color {
-            map.insert(k, c.to_string());
+            guard.insert(k, c.to_string());
         } else {
-            map.remove(&k);
+            guard.remove(&k);
         }
     }
-    save_all(&map);
+    save_all(&guard);
 }
