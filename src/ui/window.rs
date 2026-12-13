@@ -1381,9 +1381,28 @@ impl AppWindow {
                 .and_then(|n| n.to_str())
                 .unwrap_or(loc)
                 .to_string();
-            let entries = scanner::scan_dir(dir, show_hidden, sort_key, sort_rev).unwrap_or_default();
-            *tw.panes[idx].all_entries.borrow_mut() = entries.clone();
-            tw.panes[idx].views.set_entries(dir, entries);
+
+            let dir_bg = dir.to_path_buf();
+            let loc_s = loc.to_string();
+            let aw_load = self.clone();
+            let tw_load = tw.clone();
+            glib::MainContext::default().spawn_local(async move {
+                let Ok(entries) = gio::spawn_blocking(move || {
+                    scanner::scan_dir(&dir_bg, show_hidden, sort_key, sort_rev).unwrap_or_default()
+                })
+                .await
+                else {
+                    return;
+                };
+                if tw_load.panes[idx].loc.borrow().as_str() != loc_s {
+                    return;
+                }
+                *tw_load.panes[idx].all_entries.borrow_mut() = entries.clone();
+                tw_load.panes[idx].views.set_entries(Path::new(&loc_s), entries);
+                if idx == tw_load.active_idx.get() && tw_load.page == aw_load.current_tab().page {
+                    aw_load.update_status(&loc_s);
+                }
+            });
 
             *tw.panes[idx].monitor.borrow_mut() = None;
             if let Ok(mon) = gio::File::for_path(dir)
@@ -1818,7 +1837,6 @@ impl AppWindow {
                 ("user-trash-symbolic", "Do kosza", "win.trash"),
                 ("edit-copy-symbolic", "Kopiuj ścieżkę", "win.copy-path"),
                 ("package-x-generic-symbolic", "Kompresuj…", "win.compress"),
-                ("dialog-information-symbolic", "Właściwości…", "win.properties"),
                 ("emblem-ok-symbolic", "Sumy kontrolne…", "win.checksum"),
             ];
             for (i, (ic, lbl, act)) in items.into_iter().enumerate() {
@@ -1910,6 +1928,8 @@ impl AppWindow {
             });
             tag_row.append(&clr_b);
             root_box.append(&tag_row);
+            root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+            root_box.append(&make_btn("dialog-information-symbolic", "Właściwości…", "win.properties", false));
         } else {
             root_box.append(&make_btn("folder-new-symbolic", "Nowy folder…", "win.new-folder", true));
             root_box.append(&make_btn("document-new-symbolic", "Nowy plik…", "win.new-file", true));
@@ -1921,7 +1941,6 @@ impl AppWindow {
             root_box.append(&make_btn("bookmark-new-symbolic", "Dodaj/usuń zakładkę (Ctrl+D)", "win.bookmark-toggle", false));
             root_box.append(&make_btn("view-refresh-symbolic", "Odśwież (F5)", "win.refresh", false));
             root_box.append(&make_btn("dialog-information-symbolic", "Właściwości folderu…", "win.properties", false));
-            root_box.append(&make_btn("help-about-symbolic", "Skróty klawiszowe (F1)", "win.shortcuts", false));
         }
 
         pop.set_child(Some(&root_box));

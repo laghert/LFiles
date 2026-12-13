@@ -16,6 +16,7 @@ pub enum SortKey {
 #[derive(Debug, Clone)]
 pub struct FileEntry {
     pub name: String,
+    pub name_lower: String,
     pub path: PathBuf,
     pub is_dir: bool,
     pub is_symlink: bool,
@@ -50,6 +51,55 @@ pub fn format_date(secs: i64) -> String {
     String::new()
 }
 
+fn fast_mime_for_path(path: &Path) -> String {
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        let mime = match ext.to_ascii_lowercase().as_str() {
+            "png" => Some("image/png"),
+            "jpg" | "jpeg" => Some("image/jpeg"),
+            "webp" => Some("image/webp"),
+            "gif" => Some("image/gif"),
+            "svg" => Some("image/svg+xml"),
+            "bmp" => Some("image/bmp"),
+            "mp4" | "m4v" => Some("video/mp4"),
+            "mkv" => Some("video/x-matroska"),
+            "webm" => Some("video/webm"),
+            "mov" => Some("video/quicktime"),
+            "avi" => Some("video/x-msvideo"),
+            "mp3" => Some("audio/mpeg"),
+            "flac" => Some("audio/flac"),
+            "ogg" | "opus" => Some("audio/ogg"),
+            "wav" => Some("audio/wav"),
+            "m4a" => Some("audio/mp4"),
+            "pdf" => Some("application/pdf"),
+            "zip" => Some("application/zip"),
+            "7z" => Some("application/x-7z-compressed"),
+            "rar" => Some("application/vnd.rar"),
+            "tar" => Some("application/x-tar"),
+            "gz" => Some("application/gzip"),
+            "xz" => Some("application/x-xz"),
+            "jar" => Some("application/java-archive"),
+            "deb" => Some("application/vnd.debian.binary-package"),
+            "txt" | "log" | "conf" | "cfg" | "ini" => Some("text/plain"),
+            "md" => Some("text/markdown"),
+            "rs" => Some("text/x-rust"),
+            "py" => Some("text/x-python"),
+            "js" => Some("application/javascript"),
+            "ts" => Some("text/typescript"),
+            "json" => Some("application/json"),
+            "toml" => Some("application/toml"),
+            "html" | "htm" => Some("text/html"),
+            "css" => Some("text/css"),
+            "sh" => Some("application/x-shellscript"),
+            _ => None,
+        };
+        if let Some(m) = mime {
+            return m.to_string();
+        }
+    }
+    let (ctype, _) = gio::content_type_guess(Some(path), None);
+    ctype.to_string()
+}
+
 pub fn entry_from_path(path: &Path) -> Option<FileEntry> {
     let name = path
         .file_name()
@@ -73,12 +123,13 @@ pub fn entry_from_path(path: &Path) -> Option<FileEntry> {
     let content_type = if is_dir {
         "inode/directory".to_string()
     } else {
-        let (ctype, _) = gio::content_type_guess(Some(path), None);
-        ctype.to_string()
+        fast_mime_for_path(path)
     };
     let hidden = name.starts_with('.');
+    let name_lower = name.to_lowercase();
     Some(FileEntry {
         name,
+        name_lower,
         path: path.to_path_buf(),
         is_dir,
         is_symlink,
@@ -96,17 +147,35 @@ pub fn scan_dir(
     sort_reverse: bool,
 ) -> Result<Vec<FileEntry>, String> {
     let rd = fs::read_dir(dir).map_err(|e| e.to_string())?;
-    let mut entries = Vec::new();
+    let mut paths = Vec::new();
     for item in rd.flatten() {
-        let path = item.path();
-        let name = item.file_name().to_string_lossy().to_string();
-        if !show_hidden && name.starts_with('.') {
+        let name = item.file_name();
+        if !show_hidden && name.to_string_lossy().starts_with('.') {
             continue;
         }
-        if let Some(entry) = entry_from_path(&path) {
-            entries.push(entry);
-        }
+        paths.push(item.path());
     }
+    let mut entries = if paths.len() > 128 {
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(2, 8))
+            .unwrap_or(4);
+        let chunk_size = (paths.len() + threads - 1) / threads;
+        let mut out = Vec::with_capacity(paths.len());
+        std::thread::scope(|s| {
+            let handles: Vec<_> = paths
+                .chunks(chunk_size)
+                .map(|chunk| s.spawn(move || chunk.iter().filter_map(|p| entry_from_path(p)).collect::<Vec<_>>()))
+                .collect();
+            for h in handles {
+                if let Ok(part) = h.join() {
+                    out.extend(part);
+                }
+            }
+        });
+        out
+    } else {
+        paths.iter().filter_map(|p| entry_from_path(p)).collect()
+    };
     sort_entries(&mut entries, sort_key, sort_reverse);
     Ok(entries)
 }
@@ -120,13 +189,13 @@ pub fn sort_entries(entries: &mut [FileEntry], sort_key: SortKey, reverse: bool)
             _ => {}
         }
         let ord = match sort_key {
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortKey::Name => a.name_lower.cmp(&b.name_lower),
             SortKey::Size => a.size.cmp(&b.size),
             SortKey::Type => a.content_type.cmp(&b.content_type),
             SortKey::Date => a.mtime.cmp(&b.mtime),
         };
         let ord = if ord == std::cmp::Ordering::Equal {
-            a.name.to_lowercase().cmp(&b.name.to_lowercase())
+            a.name_lower.cmp(&b.name_lower)
         } else {
             ord
         };
@@ -171,8 +240,11 @@ pub fn scan_gio_uri(
                     "application/octet-stream".to_string()
                 }
             });
+        let display = info.display_name().to_string();
+        let name_lower = display.to_lowercase();
         entries.push(FileEntry {
-            name: info.display_name().to_string(),
+            name: display,
+            name_lower,
             path,
             is_dir,
             is_symlink: info.file_type() == gio::FileType::SymbolicLink,

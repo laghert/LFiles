@@ -837,12 +837,16 @@ impl FileViews {
 
     pub fn set_entries(self: &Rc<Self>, dir: &Path, entries: Vec<FileEntry>) {
         *self.current_dir.borrow_mut() = dir.to_path_buf();
-        self.store.remove_all();
-        for e in &entries {
-            self.store.append(&glib::BoxedAnyObject::new(e.clone()));
-        }
-        self.rebuild_gallery_strip(&entries);
-        if *self.mode.borrow() == ViewMode::Columns {
+        let objs: Vec<glib::Object> = entries
+            .iter()
+            .map(|e| glib::BoxedAnyObject::new(e.clone()).upcast())
+            .collect();
+        let old_len = self.store.n_items();
+        self.store.splice(0, old_len, &objs);
+        let cur_mode = *self.mode.borrow();
+        if cur_mode == ViewMode::Gallery {
+            self.rebuild_gallery_strip(&entries);
+        } else if cur_mode == ViewMode::Columns {
             self.rebuild_miller(dir);
         }
         self.refresh_visible_page();
@@ -853,6 +857,14 @@ impl FileViews {
         if mode == ViewMode::Columns {
             let dir = self.current_dir.borrow().clone();
             self.rebuild_miller(&dir);
+        } else if mode == ViewMode::Gallery {
+            let mut all = Vec::with_capacity(self.store.n_items() as usize);
+            for i in 0..self.store.n_items() {
+                if let Some(obj) = self.store.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                    all.push(obj.borrow::<FileEntry>().clone());
+                }
+            }
+            self.rebuild_gallery_strip(&all);
         }
         self.refresh_visible_page();
     }

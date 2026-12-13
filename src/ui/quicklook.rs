@@ -6,18 +6,38 @@ use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 const TEXT_MAX_BYTES: usize = 128 * 1024;
 
+thread_local! {
+    static ICON_CACHE: RefCell<HashMap<String, gio::Icon>> = RefCell::new(HashMap::new());
+}
+
 pub fn icon_for_entry(entry: &FileEntry) -> gio::Icon {
     if entry.is_dir {
         if let Some(custom) = crate::folder_colors::get_icon_name(&entry.path) {
-            return gio::ThemedIcon::from_names(&[&custom, "folder"]).upcast();
+            return ICON_CACHE.with(|c| {
+                let mut m = c.borrow_mut();
+                m.entry(format!("dir:{custom}"))
+                    .or_insert_with(|| gio::ThemedIcon::from_names(&[&custom, "folder"]).upcast())
+                    .clone()
+            });
         }
-        return gio::ThemedIcon::new("folder").upcast();
+        return ICON_CACHE.with(|c| {
+            let mut m = c.borrow_mut();
+            m.entry("dir:default".to_string())
+                .or_insert_with(|| gio::ThemedIcon::new("folder").upcast())
+                .clone()
+        });
     }
-    gio::content_type_get_icon(&entry.content_type)
+    ICON_CACHE.with(|c| {
+        let mut m = c.borrow_mut();
+        m.entry(entry.content_type.clone())
+            .or_insert_with(|| gio::content_type_get_icon(&entry.content_type))
+            .clone()
+    })
 }
 
 pub struct QuickLook {

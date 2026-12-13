@@ -1266,20 +1266,31 @@ pub fn show_deep_search_dialog(
             let r_c = root_dir.clone();
             let list_c = list.clone();
             glib::MainContext::default().spawn_local(async move {
-                let Ok(paths) = gio::spawn_blocking(move || tools::deep_search(&r_c, &q, in_c)).await else {
-                    return;
-                };
-                for p in paths {
-                    let title = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                    let sub = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
-                    let row = adw::ActionRow::builder()
-                        .title(title)
-                        .subtitle(&sub)
-                        .activatable(true)
-                        .build();
-                    unsafe { row.set_data("path", p) };
-                    list_c.append(&row);
-                }
+                let (tx, rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
+                let list_poll = list_c.clone();
+                let tid = glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
+                    while let Ok(batch) = rx.try_recv() {
+                        for p in batch {
+                            let title = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                            let sub = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
+                            let row = adw::ActionRow::builder()
+                                .title(title)
+                                .subtitle(&sub)
+                                .activatable(true)
+                                .build();
+                            unsafe { row.set_data("path", p) };
+                            list_poll.append(&row);
+                        }
+                    }
+                    glib::ControlFlow::Continue
+                });
+                let _ = gio::spawn_blocking(move || {
+                    tools::deep_search_streaming(&r_c, &q, in_c, |batch| {
+                        let _ = tx.send(batch);
+                    });
+                })
+                .await;
+                tid.remove();
             });
         }
     };
@@ -1304,10 +1315,10 @@ pub fn show_deep_search_dialog(
 
 pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) {
     let win = adw::Dialog::builder()
-                .title(&format!("Otwórz za pomocą — {}", entry.name))
-        .content_width(440)
-        .content_height(460)
-                .build();
+        .title(&format!("Otwórz za pomocą — {}", entry.name))
+        .content_width(480)
+        .content_height(560)
+        .build();
 
     let tv = adw::ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1322,6 +1333,11 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
         .margin_end(16)
         .build();
 
+    let search = gtk4::SearchEntry::builder()
+        .placeholder_text("Szukaj aplikacji (np. LVideos, LMusic, edytor…)")
+        .build();
+    vbox.append(&search);
+
     let def_chk = gtk4::CheckButton::builder()
         .label("Ustaw wybraną aplikację jako domyślną dla tego typu")
         .active(false)
@@ -1333,22 +1349,86 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
         .selection_mode(gtk4::SelectionMode::Single)
         .build();
 
-    let apps = gio::AppInfo::all_for_type(&entry.content_type);
-    for app in &apps {
+    let all_installed = gio::AppInfo::all();
+    let rec_apps = gio::AppInfo::all_for_type(&entry.content_type);
+
+    let mut seen = std::collections::HashSet::<String>::new();
+    let app_key = |a: &gio::AppInfo| -> String {
+        a.id()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| a.display_name().to_string())
+    };
+    let is_priority_crystal = |a: &gio::AppInfo| -> bool {
+        let id = a.id().map(|s| s.to_ascii_lowercase()).unwrap_or_default();
+        let dn = a.display_name().to_ascii_lowercase();
+        id.contains("lvideos")
+            || id.contains("lmusic")
+            || dn == "lvideos"
+            || dn == "lmusic"
+    };
+
+    let mut ordered: Vec<(gio::AppInfo, &'static str)> = Vec::new();
+    // 1. CrystalDE priority media apps (LVideos, LMusic)
+    for app in &all_installed {
+        if is_priority_crystal(app) {
+            let k = app_key(app);
+            if seen.insert(k) {
+                ordered.push((app.clone(), "CrystalDE"));
+            }
+        }
+    }
+    // 2. Recommended apps for this MIME type
+    for app in &rec_apps {
+        let k = app_key(app);
+        if seen.insert(k) {
+            ordered.push((app.clone(), "Zalecana"));
+        }
+    }
+    // 3. Every other installed GUI application
+    let mut others: Vec<gio::AppInfo> = all_installed
+        .into_iter()
+        .filter(|a| a.should_show() && !seen.contains(&app_key(a)))
+        .collect();
+    others.sort_by_key(|a| a.display_name().to_ascii_lowercase());
+    for app in others {
+        let k = app_key(&app);
+        if seen.insert(k) {
+            ordered.push((app, ""));
+        }
+    }
+
+    let mut row_entries: Vec<(adw::ActionRow, String)> = Vec::with_capacity(ordered.len());
+    for (app, badge) in ordered {
+        let name = app.display_name().to_string();
+        let desc = app.description().map(|s| s.to_string()).unwrap_or_default();
         let row = adw::ActionRow::builder()
-            .title(app.display_name())
-            .subtitle(app.description().as_deref().unwrap_or(""))
+            .title(&name)
+            .subtitle(&desc)
             .activatable(true)
             .build();
         if let Some(icon) = app.icon() {
             row.add_prefix(&gtk4::Image::from_gicon(&icon));
         }
-        unsafe { row.set_data("app_info", app.clone()) };
+        if !badge.is_empty() {
+            let pill = gtk4::Label::builder()
+                .label(badge)
+                .valign(gtk4::Align::Center)
+                .css_classes([if badge == "CrystalDE" { "gpu-badge-ok" } else { "gpu-badge-cpu" }])
+                .build();
+            row.add_suffix(&pill);
+        }
+        unsafe { row.set_data("app_info", app) };
         list.append(&row);
+        let search_blob = format!("{} {}", name.to_ascii_lowercase(), desc.to_ascii_lowercase());
+        row_entries.push((row, search_blob));
     }
-    if apps.is_empty() {
-        list.append(&adw::ActionRow::builder().title("Brak zarejestrowanych aplikacji").build());
-    }
+
+    search.connect_search_changed(move |s| {
+        let q = s.text().trim().to_ascii_lowercase();
+        for (row, blob) in &row_entries {
+            row.set_visible(q.is_empty() || blob.contains(&q));
+        }
+    });
 
     let sw = gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build();
     vbox.append(&sw);
@@ -1370,6 +1450,7 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
     });
 
     win.present(Some(parent));
+    search.grab_focus();
 }
 
 pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {

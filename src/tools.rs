@@ -434,6 +434,71 @@ pub fn deep_search(root: &Path, query: &str, in_content: bool) -> Vec<PathBuf> {
     Vec::new()
 }
 
+pub fn deep_search_streaming(
+    root: &Path,
+    query: &str,
+    in_content: bool,
+    on_batch: impl Fn(Vec<PathBuf>),
+) {
+    if query.trim().is_empty() {
+        return;
+    }
+    let Some(rg) = crate::crystalde::which("rg") else {
+        let res = deep_search(root, query, in_content);
+        if !res.is_empty() {
+            on_batch(res);
+        }
+        return;
+    };
+
+    let mut cmd = Command::new(rg);
+    if in_content {
+        cmd.args(["--files-with-matches", "-i", "--max-count", "1"])
+            .arg(query)
+            .arg(root);
+    } else {
+        cmd.arg("--files").arg(root);
+    }
+    let Ok(mut child) = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
+        return;
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.wait();
+        return;
+    };
+
+    let q_lower = query.to_ascii_lowercase();
+    let reader = BufReader::new(stdout);
+    let mut batch = Vec::with_capacity(24);
+    let mut total = 0usize;
+
+    for line in reader.lines().map_while(Result::ok) {
+        let matched = if in_content {
+            true
+        } else {
+            Path::new(&line)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_lowercase().contains(&q_lower))
+        };
+        if matched {
+            batch.push(PathBuf::from(line));
+            total += 1;
+            if batch.len() >= 20 {
+                on_batch(std::mem::take(&mut batch));
+            }
+            if total >= 250 {
+                let _ = child.kill();
+                break;
+            }
+        }
+    }
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+    let _ = child.wait();
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct VideoStreamInfo {
     pub width: u32,
