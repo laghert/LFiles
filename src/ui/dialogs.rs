@@ -238,6 +238,69 @@ pub fn show_batch_rename_dialog(
     win.present(Some(parent));
 }
 
+/// Rozpakowuje w tle; pyta o hasło, gdy archiwum go wymaga, i pokazuje błąd.
+pub fn extract_with_prompt(
+    parent: &gtk4::Widget,
+    archive: PathBuf,
+    dest: PathBuf,
+    items: Vec<String>,
+    password: Option<String>,
+    // Obiekt cechy, bo funkcja woła samą siebie przy ponownym pytaniu o hasło.
+    on_done: Rc<dyn Fn()>,
+) {
+    let parent = parent.clone();
+    glib::MainContext::default().spawn_local(async move {
+        let job = (archive.clone(), dest.clone(), items.clone(), password.clone());
+        let result = gio::spawn_blocking(move || {
+            tools::extract_items(&job.0, &job.1, &job.2, job.3.as_deref())
+        })
+        .await
+        .unwrap_or_else(|_| Err("Rozpakowywanie przerwane".to_string()));
+        match result {
+            Ok(()) => on_done(),
+            Err(e) if e == tools::NEEDS_PASSWORD => {
+                let dialog = adw::AlertDialog::builder()
+                    .heading(if password.is_some() { "Złe hasło" } else { "Archiwum jest zaszyfrowane" })
+                    .body("Podaj hasło do archiwum.")
+                    .build();
+                let entry = gtk4::PasswordEntry::builder()
+                    .show_peek_icon(true)
+                    .activates_default(true)
+                    .build();
+                dialog.set_extra_child(Some(&entry));
+                dialog.add_response("cancel", "Anuluj");
+                dialog.add_response("ok", "Rozpakuj");
+                dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+                dialog.set_default_response(Some("ok"));
+                let target = parent.clone();
+                dialog.connect_response(None, move |_, response| {
+                    if response != "ok" {
+                        return;
+                    }
+                    let on_done = on_done.clone();
+                    extract_with_prompt(
+                        &target,
+                        archive.clone(),
+                        dest.clone(),
+                        items.clone(),
+                        Some(entry.text().to_string()),
+                        on_done.clone(),
+                    );
+                });
+                dialog.present(Some(&parent));
+            }
+            Err(e) => {
+                let dialog = adw::AlertDialog::builder()
+                    .heading("Nie udało się rozpakować")
+                    .body(e)
+                    .build();
+                dialog.add_response("ok", "Zamknij");
+                dialog.present(Some(&parent));
+            }
+        }
+    });
+}
+
 pub fn show_archive_dialog(
     parent: &adw::ApplicationWindow,
     archive_path: &Path,
@@ -390,10 +453,12 @@ pub fn show_archive_dialog(
         let cb = cb_sel.clone();
         let n = chosen.len();
         glib::MainContext::default().spawn_local(async move {
-            let _ = gio::spawn_blocking(move || tools::extract_selected_from_archive(&ap_c, &dest, &chosen)).await;
-            send_island_toast("Wypakowano wybrane", &format!("{n} elem."), "package-x-generic-symbolic");
-            cb();
+            let parent = win_cc.parent().unwrap_or_else(|| win_cc.clone().upcast());
             win_cc.close();
+            extract_with_prompt(&parent, ap_c, dest, chosen, None, Rc::new(move || {
+                send_island_toast("Wypakowano wybrane", &format!("{n} elem."), "package-x-generic-symbolic");
+                cb();
+            }));
         });
     });
 
@@ -406,10 +471,13 @@ pub fn show_archive_dialog(
         let win_cc = win_c.clone();
         let cb = on_done.clone();
         glib::MainContext::default().spawn_local(async move {
-            let _ = gio::spawn_blocking(move || tools::extract_archive(&ap_c, &dest)).await;
-            send_island_toast("Archiwum wypakowane", &stem, "package-x-generic-symbolic");
-            cb();
+            let parent = win_cc.parent().unwrap_or_else(|| win_cc.clone().upcast());
             win_cc.close();
+            let (stem, cb) = (stem.clone(), cb.clone());
+            extract_with_prompt(&parent, ap_c, dest, Vec::new(), None, Rc::new(move || {
+                send_island_toast("Archiwum wypakowane", &stem, "package-x-generic-symbolic");
+                cb();
+            }));
         });
     });
 }
@@ -463,8 +531,11 @@ pub fn show_compress_dialog(
         let srcs = sources.clone();
         let cb = on_done.clone();
         glib::MainContext::default().spawn_local(async move {
-            let _ = gio::spawn_blocking(move || tools::create_archive(&srcs, &out)).await;
-            send_island_toast("Utworzono archiwum", &fname, "package-x-generic-symbolic");
+            match gio::spawn_blocking(move || tools::create_archive(&srcs, &out)).await {
+                Ok(Ok(())) => send_island_toast("Utworzono archiwum", &fname, "package-x-generic-symbolic"),
+                Ok(Err(e)) => send_island_toast("Nie utworzono archiwum", &e, "dialog-error-symbolic"),
+                Err(_) => {}
+            }
             cb();
         });
     });

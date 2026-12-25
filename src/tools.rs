@@ -55,29 +55,6 @@ pub fn run_jar(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-pub fn extract_selected_from_archive(
-    archive_path: &Path,
-    dest_dir: &Path,
-    items: &[String],
-) -> Result<(), String> {
-    let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
-    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(bin);
-    cmd.arg("x")
-        .arg("-y")
-        .arg(format!("-o{}", dest_dir.display()))
-        .arg(archive_path);
-    for it in items {
-        cmd.arg(it);
-    }
-    let out = cmd.output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
-}
-
 pub fn is_audio(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -98,7 +75,38 @@ fn sevenzip() -> Option<&'static str> {
     None
 }
 
+/// Wiersze `tar -tv`: prawa, właściciel, rozmiar, data, godzina, nazwa.
+fn parse_tar_listing(text: &str) -> Vec<ArchiveEntry> {
+    text.lines()
+        .filter_map(|line| {
+            let mut rest = line;
+            let mut fields = [""; 5];
+            for field in &mut fields {
+                rest = rest.trim_start();
+                let end = rest.find(' ')?;
+                (*field, rest) = rest.split_at(end);
+            }
+            let name = rest.strip_prefix(' ')?;
+            let is_dir = fields[0].starts_with('d');
+            let name = match name.split_once(" -> ") {
+                Some((link, _)) if fields[0].starts_with('l') => link,
+                _ => name,
+            };
+            Some(ArchiveEntry {
+                path: name.to_string(),
+                size: fields[2].parse().unwrap_or(0),
+                is_dir,
+            })
+        })
+        .collect()
+}
+
 pub fn list_archive(archive_path: &Path) -> Result<Vec<ArchiveEntry>, String> {
+    if is_tarball(archive_path) {
+        let mut cmd = Command::new("tar");
+        cmd.arg("--quoting-style=literal").arg("-tvf").arg(archive_path);
+        return run_archiver(cmd, None).map(|text| parse_tar_listing(&text));
+    }
     let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
     let out = Command::new(bin)
         .arg("l")
@@ -152,36 +160,95 @@ pub fn list_archive(archive_path: &Path) -> Result<Vec<ArchiveEntry>, String> {
     Ok(entries)
 }
 
-pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
-    let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
-    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
-    let out = Command::new(bin)
-        .arg("x")
-        .arg("-y")
-        .arg(format!("-o{}", dest_dir.display()))
-        .arg(archive_path)
-        .output()
+/// Błąd oznaczający, że archiwum potrzebuje (innego) hasła.
+pub const NEEDS_PASSWORD: &str = "needs-password";
+
+/// Skompresowane tar rozpakowuje `tar`: `7z` zdejmuje tylko kompresję i zostawia sam `.tar`.
+fn is_tarball(path: &Path) -> bool {
+    let lower = path.to_string_lossy().to_ascii_lowercase();
+    [
+        ".tar", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.bz2",
+    ]
+    .iter()
+    .any(|ext| lower.ends_with(ext))
+}
+
+/// Uruchamia program i podaje hasło na wejściu, żeby nie było widać go w liście procesów.
+fn run_archiver(mut cmd: Command, password: Option<&str>) -> Result<String, String> {
+    let mut child = cmd
+        .env("LC_ALL", "C.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|e| e.to_string())?;
+    if let (Some(password), Some(mut stdin)) = (password, child.stdin.take()) {
+        let _ = std::io::Write::write_all(&mut stdin, format!("{password}\n").as_bytes());
+    }
+    drop(child.stdin.take());
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     if out.status.success() {
-        Ok(())
+        return Ok(stdout);
+    }
+    let errors = String::from_utf8_lossy(&out.stderr).into_owned();
+    let all = format!("{stdout}{errors}");
+    if all.contains("Wrong password") || all.contains("Enter password") {
+        Err(NEEDS_PASSWORD.to_string())
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        Err(errors.trim().to_string())
     }
 }
 
-pub fn create_archive(sources: &[PathBuf], output_path: &Path) -> Result<(), String> {
-    let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
-    let mut cmd = Command::new(bin);
-    cmd.arg("a").arg("-y").arg(output_path);
-    for s in sources {
-        cmd.arg(s);
-    }
-    let out = cmd.output().map_err(|e| e.to_string())?;
-    if out.status.success() {
-        Ok(())
+/// Rozpakowuje całość (puste `items`) albo wskazane pozycje.
+pub fn extract_items(
+    archive_path: &Path,
+    dest_dir: &Path,
+    items: &[String],
+    password: Option<&str>,
+) -> Result<(), String> {
+    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let cmd = if is_tarball(archive_path) {
+        let mut cmd = Command::new("tar");
+        cmd.arg("-xf").arg(archive_path).arg("-C").arg(dest_dir);
+        cmd.arg("--").args(items);
+        cmd
     } else {
-        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
-    }
+        let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
+        let mut cmd = Command::new(bin);
+        cmd.arg("x")
+            .arg("-y")
+            .arg(format!("-o{}", dest_dir.display()))
+            .arg("--")
+            .arg(archive_path)
+            .args(items);
+        cmd
+    };
+    run_archiver(cmd, password).map(|_| ())
+}
+
+pub fn extract_archive(archive_path: &Path, dest_dir: &Path) -> Result<(), String> {
+    extract_items(archive_path, dest_dir, &[], None)
+}
+
+pub fn create_archive(sources: &[PathBuf], output_path: &Path) -> Result<(), String> {
+    let cmd = if is_tarball(output_path) {
+        let mut cmd = Command::new("tar");
+        cmd.arg("-caf").arg(output_path);
+        // Ścieżki względne, żeby w archiwum nie było całego drzewa od korzenia.
+        for source in sources {
+            if let (Some(parent), Some(name)) = (source.parent(), source.file_name()) {
+                cmd.arg("-C").arg(parent).arg(Path::new(".").join(name));
+            }
+        }
+        cmd
+    } else {
+        let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
+        let mut cmd = Command::new(bin);
+        cmd.arg("a").arg("-y").arg("--").arg(output_path).args(sources);
+        cmd
+    };
+    run_archiver(cmd, None).map(|_| ())
 }
 
 pub fn compress_pdf(input: &Path, output: &Path, preset: &str) -> Result<(), String> {
@@ -1023,5 +1090,53 @@ pub fn convert_video_with_progress(
         let _ = fs::remove_file(output);
         let tail: String = err_txt.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
         Err(if tail.is_empty() { "Błąd konwersji ffmpeg".to_string() } else { tail })
+    }
+}
+
+#[cfg(test)]
+mod archive_tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lfiles-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn tar_gz_round_trip_keeps_files_not_just_the_tar() {
+        let dir = temp("tar");
+        fs::write(dir.join("a b.txt"), "tresc").unwrap();
+        let archive = dir.join("x.tar.gz");
+        create_archive(&[dir.join("a b.txt")], &archive).unwrap();
+        let listed = list_archive(&archive).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert!(listed[0].path.ends_with("a b.txt") && listed[0].size == 5);
+        extract_archive(&archive, &dir.join("out")).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("out/a b.txt")).unwrap(), "tresc");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn encrypted_archive_asks_for_password() {
+        let Some(bin) = sevenzip() else { return };
+        let dir = temp("pass");
+        fs::write(dir.join("s.txt"), "tajne").unwrap();
+        let archive = dir.join("x.7z");
+        let made = Command::new(bin)
+            .args(["a", "-ptest123", "-mhe=on"])
+            .arg(&archive)
+            .arg(dir.join("s.txt"))
+            .output()
+            .unwrap();
+        assert!(made.status.success());
+        let out = dir.join("out");
+        for wrong in [None, Some("zle")] {
+            assert_eq!(extract_items(&archive, &out, &[], wrong), Err(NEEDS_PASSWORD.into()));
+        }
+        extract_items(&archive, &out, &[], Some("test123")).unwrap();
+        assert_eq!(fs::read_to_string(out.join("s.txt")).unwrap(), "tajne");
+        fs::remove_dir_all(dir).unwrap();
     }
 }
