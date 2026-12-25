@@ -1,4 +1,4 @@
-use crate::scanner::{FileEntry, format_date, human_size, scan_dir, SortKey};
+use crate::scanner::{FileEntry, format_date, short_date, human_size, scan_dir, SortKey};
 use crate::tags;
 use crate::thumbs;
 use crate::ui::quicklook::icon_for_entry;
@@ -10,6 +10,23 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+static ZOOM_PCT: AtomicI32 = AtomicI32::new(100);
+
+pub fn zoom_percent() -> i32 {
+    ZOOM_PCT.load(Ordering::Relaxed)
+}
+
+pub fn adjust_zoom(delta_pct: i32) -> i32 {
+    let next = (ZOOM_PCT.load(Ordering::Relaxed) + delta_pct).clamp(70, 180);
+    ZOOM_PCT.store(next, Ordering::Relaxed);
+    next
+}
+
+pub fn scaled_px(base: i32) -> i32 {
+    ((base * zoom_percent()) / 100).clamp(14, 140)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
@@ -67,6 +84,14 @@ pub struct FileViews {
     callbacks: ViewCallbacks,
     current_dir: Rc<RefCell<PathBuf>>,
     pub mode: Rc<RefCell<ViewMode>>,
+    sort_cfg: Rc<RefCell<(bool, SortKey, bool)>>,
+}
+
+/// Nazwy plików łamią się bez dopisywanych myślników.
+fn no_hyphens() -> pango::AttrList {
+    let attrs = pango::AttrList::new();
+    attrs.insert(pango::AttrInt::new_insert_hyphens(false));
+    attrs
 }
 
 fn attach_drag_source(
@@ -433,6 +458,7 @@ impl FileViews {
             callbacks,
             current_dir: Rc::new(RefCell::new(PathBuf::from("/"))),
             mode: Rc::new(RefCell::new(ViewMode::List)),
+            sort_cfg: Rc::new(RefCell::new((false, SortKey::Name, false))),
         });
 
         views.setup_list_columns();
@@ -458,13 +484,14 @@ impl FileViews {
                 .hexpand(true)
                 .vexpand(true)
                 .css_classes(["name-cell"])
+                .height_request(scaled_px(34))
                 .build();
             let drag_box = gtk4::Box::builder()
                 .spacing(10)
                 .halign(gtk4::Align::Start)
                 .valign(gtk4::Align::Center)
                 .build();
-            let img = gtk4::Image::builder().pixel_size(20).build();
+            let img = gtk4::Image::builder().pixel_size(scaled_px(24)).build();
             let lbl = gtk4::Label::builder()
                 .xalign(0.0)
                 .ellipsize(pango::EllipsizeMode::Middle)
@@ -525,21 +552,37 @@ impl FileViews {
         });
 
         f_name.connect_bind(|_, item| {
-            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let Some(li) = item.downcast_ref::<gtk4::ListItem>() else { return };
             let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
             let entry = obj.borrow::<FileEntry>().clone();
-            let hbox = li.child().unwrap().downcast::<gtk4::Box>().unwrap();
-            let drag_box = hbox.first_child().unwrap().downcast::<gtk4::Box>().unwrap();
-            let img = drag_box.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
-            let lbl = img.next_sibling().unwrap().downcast::<gtk4::Label>().unwrap();
-            let tag_box = hbox.last_child().unwrap().downcast::<gtk4::Box>().unwrap();
+            let Some(hbox) = li.child().and_then(|w| w.downcast::<gtk4::Box>().ok()) else { return };
+            let Some(drag_box) = hbox.first_child().and_then(|w| w.downcast::<gtk4::Box>().ok()) else { return };
+            let Some(img) = drag_box.first_child().and_then(|w| w.downcast::<gtk4::Image>().ok()) else { return };
+            let Some(lbl) = img.next_sibling().and_then(|w| w.downcast::<gtk4::Label>().ok()) else { return };
+            let Some(tag_box) = hbox.last_child().and_then(|w| w.downcast::<gtk4::Box>().ok()) else { return };
 
             img.remove_css_class("thumbnail");
             img.set_from_gicon(&icon_for_entry(&entry));
-            img.set_opacity(if entry.hidden { 0.45 } else { 1.0 });
+            let op = if entry.is_broken_symlink {
+                0.5
+            } else if entry.hidden {
+                0.45
+            } else {
+                1.0
+            };
+            img.set_opacity(op);
+            if entry.is_broken_symlink {
+                hbox.add_css_class("broken-symlink");
+                lbl.add_css_class("broken-symlink");
+                hbox.set_tooltip_text(Some("Uszkodzone dowiązanie symboliczne"));
+            } else {
+                hbox.remove_css_class("broken-symlink");
+                lbl.remove_css_class("broken-symlink");
+                hbox.set_tooltip_text(None);
+            }
             unsafe { img.set_data("thumb_path", entry.path.clone()) };
-            if !entry.is_dir {
-                thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 160);
+            if !entry.is_dir && !entry.is_broken_symlink {
+                thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 48);
             }
             lbl.set_text(&entry.name);
             render_tag_dots(&tag_box, &entry.path);
@@ -590,10 +633,10 @@ impl FileViews {
             });
 
             f.connect_bind(move |_, item| {
-                let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+                let Some(li) = item.downcast_ref::<gtk4::ListItem>() else { return };
                 let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
                 let entry = obj.borrow::<FileEntry>().clone();
-                let lbl = li.child().unwrap().downcast::<gtk4::Label>().unwrap();
+                let Some(lbl) = li.child().and_then(|w| w.downcast::<gtk4::Label>().ok()) else { return };
                 let txt = match kind {
                     "size" => {
                         if entry.is_dir {
@@ -603,13 +646,15 @@ impl FileViews {
                         }
                     }
                     "type" => {
-                        if entry.is_dir {
+                        if entry.is_broken_symlink {
+                            "Uszkodzony symlink".to_string()
+                        } else if entry.is_dir {
                             "Folder".to_string()
                         } else {
                             gio::content_type_get_description(&entry.content_type).to_string()
                         }
                     }
-                    "date" => format_date(entry.mtime),
+                    "date" => short_date(entry.mtime),
                     _ => String::new(),
                 };
                 lbl.set_text(&txt);
@@ -664,7 +709,7 @@ impl FileViews {
                 .halign(gtk4::Align::Center)
                 .css_classes(["grid-icon-wrap"])
                 .build();
-            let img = gtk4::Image::builder().pixel_size(64).build();
+            let img = gtk4::Image::builder().pixel_size(scaled_px(64)).build();
             icon_wrap.append(&img);
             let lbl = gtk4::Label::builder()
                 .wrap(true)
@@ -675,6 +720,7 @@ impl FileViews {
                 .halign(gtk4::Align::Center)
                 .max_width_chars(14)
                 .css_classes(["grid-label-pill"])
+                .attributes(&no_hyphens())
                 .build();
             outer.append(&icon_wrap);
             outer.append(&lbl);
@@ -723,19 +769,35 @@ impl FileViews {
         });
 
         factory.connect_bind(|_, item| {
-            let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
+            let Some(li) = item.downcast_ref::<gtk4::ListItem>() else { return };
             let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
             let entry = obj.borrow::<FileEntry>().clone();
-            let outer = li.child().unwrap().downcast::<gtk4::Box>().unwrap();
-            let icon_wrap = outer.first_child().unwrap().downcast::<gtk4::Box>().unwrap();
-            let img = icon_wrap.first_child().unwrap().downcast::<gtk4::Image>().unwrap();
-            let lbl = outer.last_child().unwrap().downcast::<gtk4::Label>().unwrap();
+            let Some(outer) = li.child().and_then(|w| w.downcast::<gtk4::Box>().ok()) else { return };
+            let Some(icon_wrap) = outer.first_child().and_then(|w| w.downcast::<gtk4::Box>().ok()) else { return };
+            let Some(img) = icon_wrap.first_child().and_then(|w| w.downcast::<gtk4::Image>().ok()) else { return };
+            let Some(lbl) = outer.last_child().and_then(|w| w.downcast::<gtk4::Label>().ok()) else { return };
 
             img.remove_css_class("thumbnail");
             img.set_from_gicon(&icon_for_entry(&entry));
-            img.set_opacity(if entry.hidden { 0.45 } else { 1.0 });
+            let op = if entry.is_broken_symlink {
+                0.5
+            } else if entry.hidden {
+                0.45
+            } else {
+                1.0
+            };
+            img.set_opacity(op);
+            if entry.is_broken_symlink {
+                outer.add_css_class("broken-symlink");
+                lbl.add_css_class("broken-symlink");
+                outer.set_tooltip_text(Some("Uszkodzone dowiązanie symboliczne"));
+            } else {
+                outer.remove_css_class("broken-symlink");
+                lbl.remove_css_class("broken-symlink");
+                outer.set_tooltip_text(None);
+            }
             unsafe { img.set_data("thumb_path", entry.path.clone()) };
-            if !entry.is_dir {
+            if !entry.is_dir && !entry.is_broken_symlink {
                 thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 160);
             }
             lbl.set_text(&entry.name);
@@ -878,6 +940,27 @@ impl FileViews {
         }
     }
 
+    pub fn set_sort_settings(&self, show_hidden: bool, sort_key: SortKey, sort_reverse: bool) {
+        *self.sort_cfg.borrow_mut() = (show_hidden, sort_key, sort_reverse);
+    }
+
+    pub fn select_paths(&self, paths: &[PathBuf]) -> Vec<FileEntry> {
+        self.selection.unselect_all();
+        let mut matched = Vec::new();
+        let mut first = true;
+        for i in 0..self.store.n_items() {
+            if let Some(obj) = self.store.item(i).and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) {
+                let entry = obj.borrow::<FileEntry>().clone();
+                if paths.iter().any(|p| p == &entry.path || p.file_name() == entry.path.file_name() && p.parent() == entry.path.parent()) {
+                    self.selection.select_item(i, first);
+                    first = false;
+                    matched.push(entry);
+                }
+            }
+        }
+        matched
+    }
+
     pub fn selected_entries(&self) -> Vec<FileEntry> {
         if *self.mode.borrow() == ViewMode::Columns {
             if let Some(e) = self.miller_selected.borrow().clone() {
@@ -1009,65 +1092,6 @@ impl FileViews {
             .css_classes(["navigation-sidebar", "miller-list"])
             .build();
 
-        let entries = scan_dir(dir, false, SortKey::Name, false).unwrap_or_default();
-        for entry in entries {
-            let row = gtk4::ListBoxRow::new();
-            let hbox = gtk4::Box::builder()
-                .spacing(8)
-                .margin_start(4)
-                .margin_end(4)
-                .margin_top(2)
-                .margin_bottom(2)
-                .build();
-            let img = gtk4::Image::from_gicon(&icon_for_entry(&entry));
-            img.set_pixel_size(18);
-            let lbl = gtk4::Label::builder()
-                .label(&entry.name)
-                .xalign(0.0)
-                .hexpand(true)
-                .ellipsize(pango::EllipsizeMode::End)
-                .build();
-            hbox.append(&img);
-            hbox.append(&lbl);
-            if entry.is_dir {
-                let chev = gtk4::Image::builder()
-                    .icon_name("go-next-symbolic")
-                    .pixel_size(12)
-                    .css_classes(["miller-chevron"])
-                    .build();
-                hbox.append(&chev);
-            }
-            row.set_child(Some(&hbox));
-            unsafe { row.set_data("entry", entry.clone()) };
-
-            let e_drag = entry.clone();
-            attach_drag_source(&row, move || Some(vec![e_drag.clone()]), Rc::new(|_| {}));
-            if entry.is_dir {
-                let d_path = entry.path.clone();
-                attach_row_drop_target(&row, move || Some(d_path.clone()), self.callbacks.on_drop.clone());
-            }
-
-            let g_ctx = gtk4::GestureClick::builder().button(3).build();
-            let row_c = row.clone();
-            let lb_c = lb.clone();
-            let ms = self.miller_selected.clone();
-            let cb_menu = self.callbacks.on_context_menu.clone();
-            let st_ref = self.stack.clone();
-            let e_ctx = entry.clone();
-            g_ctx.connect_pressed(move |gesture, _, x, y| {
-                gesture.set_state(gtk4::EventSequenceState::Claimed);
-                lb_c.select_row(Some(&row_c));
-                *ms.borrow_mut() = Some(e_ctx.clone());
-                if let Some(pt) = row_c.compute_point(&st_ref, &gtk4::graphene::Point::new(x as f32, y as f32)) {
-                    cb_menu(pt.x() as f64, pt.y() as f64, true);
-                } else {
-                    cb_menu(x, y, true);
-                }
-            });
-            row.add_controller(g_ctx);
-            lb.append(&row);
-        }
-
         let cb_act = self.callbacks.on_activate.clone();
         lb.connect_row_activated(move |_, row| {
             let entry = unsafe { row.data::<FileEntry>("entry").map(|p| p.as_ref().clone()) };
@@ -1085,6 +1109,92 @@ impl FileViews {
             .build();
         col_box.append(&sw);
         self.miller_chain.append(&col_box);
+
+        let dir_bg = dir.to_path_buf();
+        let (show_hidden, sort_key, sort_rev) = *self.sort_cfg.borrow();
+        let lb_fill = lb.clone();
+        let views_fill = Rc::downgrade(self);
+        glib::MainContext::default().spawn_local(async move {
+            let Ok(entries) = gio::spawn_blocking(move || {
+                scan_dir(&dir_bg, show_hidden, sort_key, sort_rev).unwrap_or_default()
+            })
+            .await
+            else {
+                return;
+            };
+            let Some(views) = views_fill.upgrade() else { return };
+            for entry in entries {
+                let row = gtk4::ListBoxRow::new();
+                let hbox = gtk4::Box::builder()
+                    .spacing(8)
+                    .margin_start(4)
+                    .margin_end(4)
+                    .margin_top(2)
+                    .margin_bottom(2)
+                    .build();
+                let img = gtk4::Image::from_gicon(&icon_for_entry(&entry));
+                img.set_pixel_size(scaled_px(18));
+                let lbl = gtk4::Label::builder()
+                    .label(&entry.name)
+                    .xalign(0.0)
+                    .hexpand(true)
+                    .ellipsize(pango::EllipsizeMode::End)
+                    .build();
+                if entry.is_broken_symlink {
+                    img.set_opacity(0.5);
+                    lbl.add_css_class("broken-symlink");
+                    row.add_css_class("broken-symlink");
+                    row.set_tooltip_text(Some("Uszkodzone dowiązanie symboliczne"));
+                } else if entry.hidden {
+                    img.set_opacity(0.45);
+                }
+                hbox.append(&img);
+                hbox.append(&lbl);
+                if entry.is_dir {
+                    let chev = gtk4::Image::builder()
+                        .icon_name("go-next-symbolic")
+                        .pixel_size(12)
+                        .css_classes(["miller-chevron"])
+                        .build();
+                    hbox.append(&chev);
+                }
+                row.set_child(Some(&hbox));
+                unsafe { row.set_data("entry", entry.clone()) };
+
+                let e_drag = entry.clone();
+                attach_drag_source(&row, move || Some(vec![e_drag.clone()]), Rc::new(|_| {}));
+                if entry.is_dir {
+                    let d_path = entry.path.clone();
+                    attach_row_drop_target(
+                        &row,
+                        move || Some(d_path.clone()),
+                        views.callbacks.on_drop.clone(),
+                    );
+                }
+
+                let g_ctx = gtk4::GestureClick::builder().button(3).build();
+                let row_c = row.clone();
+                let lb_c = lb_fill.clone();
+                let ms = views.miller_selected.clone();
+                let cb_menu = views.callbacks.on_context_menu.clone();
+                let st_ref = views.stack.clone();
+                let e_ctx = entry.clone();
+                g_ctx.connect_pressed(move |gesture, _, x, y| {
+                    gesture.set_state(gtk4::EventSequenceState::Claimed);
+                    lb_c.select_row(Some(&row_c));
+                    *ms.borrow_mut() = Some(e_ctx.clone());
+                    if let Some(pt) =
+                        row_c.compute_point(&st_ref, &gtk4::graphene::Point::new(x as f32, y as f32))
+                    {
+                        cb_menu(pt.x() as f64, pt.y() as f64, true);
+                    } else {
+                        cb_menu(x, y, true);
+                    }
+                });
+                row.add_controller(g_ctx);
+                lb_fill.append(&row);
+            }
+        });
 
         let views_weak = Rc::downgrade(self);
         let col_ref = col_box.clone();

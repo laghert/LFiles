@@ -38,6 +38,20 @@ fn has_gl_dri() -> bool {
             || std::path::Path::new("/usr/lib/x86_64-linux-gnu/libEGL.so.1").exists())
 }
 
+fn ensure_local_bin_in_path() {
+    if let Some(home) = env::var_os("HOME") {
+        let local_bin = std::path::PathBuf::from(home).join(".local").join("bin");
+        let cur = env::var_os("PATH").unwrap_or_default();
+        let mut paths: Vec<std::path::PathBuf> = env::split_paths(&cur).collect();
+        if !paths.iter().any(|p| p == &local_bin) {
+            paths.insert(0, local_bin);
+            if let Ok(joined) = env::join_paths(paths) {
+                unsafe { env::set_var("PATH", joined) };
+            }
+        }
+    }
+}
+
 fn configure_gsk_renderer() {
     if env::var_os("GSK_RENDERER").is_some() {
         return;
@@ -59,6 +73,7 @@ fn main() -> glib::ExitCode {
         return glib::ExitCode::SUCCESS;
     }
 
+    ensure_local_bin_in_path();
     configure_gsk_renderer();
 
     let mut flags = gio::ApplicationFlags::HANDLES_OPEN;
@@ -79,10 +94,66 @@ fn main() -> glib::ExitCode {
     app.connect_startup(move |_| {
         ui::window::apply_theme_and_css();
         let aw_ref = aw_dbus.clone();
-        *fm1_slot.borrow_mut() = dbus_fm::register_file_manager1(move |uri| {
-            if let Some(aw) = aw_ref.borrow().as_ref() {
-                aw.navigate(&uri, true);
-                aw.win.present();
+        *fm1_slot.borrow_mut() = dbus_fm::register_file_manager1(move |req| {
+            let binding = aw_ref.borrow();
+            let Some(aw) = binding.as_ref() else { return };
+            match req {
+                dbus_fm::Fm1Request::ShowFolders(uris) => {
+                    for (i, uri) in uris.into_iter().enumerate() {
+                        if i == 0 {
+                            aw.navigate(&uri, true);
+                        } else {
+                            aw.new_tab(&uri);
+                        }
+                    }
+                    aw.win.present();
+                }
+                dbus_fm::Fm1Request::ShowItems(uris) => {
+                    let mut by_parent: Vec<(String, Vec<std::path::PathBuf>)> = Vec::new();
+                    for uri in uris {
+                        let f = gio::File::for_uri(&uri);
+                        let parent_uri = f
+                            .parent()
+                            .map(|p| p.uri().to_string())
+                            .unwrap_or_else(|| uri.clone());
+                        let path = f.path().unwrap_or_else(|| std::path::PathBuf::from(&uri));
+                        if let Some((_, list)) = by_parent.iter_mut().find(|(p, _)| p == &parent_uri) {
+                            list.push(path);
+                        } else {
+                            by_parent.push((parent_uri, vec![path]));
+                        }
+                    }
+                    for (i, (parent_uri, items)) in by_parent.into_iter().enumerate() {
+                        if i > 0 {
+                            aw.new_tab(&parent_uri);
+                        }
+                        aw.navigate_and_select(&parent_uri, items, false);
+                    }
+                    aw.win.present();
+                }
+                dbus_fm::Fm1Request::ShowItemProperties(uris) => {
+                    let mut by_parent: Vec<(String, Vec<std::path::PathBuf>)> = Vec::new();
+                    for uri in uris {
+                        let f = gio::File::for_uri(&uri);
+                        let parent_uri = f
+                            .parent()
+                            .map(|p| p.uri().to_string())
+                            .unwrap_or_else(|| uri.clone());
+                        let path = f.path().unwrap_or_else(|| std::path::PathBuf::from(&uri));
+                        if let Some((_, list)) = by_parent.iter_mut().find(|(p, _)| p == &parent_uri) {
+                            list.push(path);
+                        } else {
+                            by_parent.push((parent_uri, vec![path]));
+                        }
+                    }
+                    for (i, (parent_uri, items)) in by_parent.into_iter().enumerate() {
+                        if i > 0 {
+                            aw.new_tab(&parent_uri);
+                        }
+                        aw.navigate_and_select(&parent_uri, items, true);
+                    }
+                    aw.win.present();
+                }
             }
         });
     });

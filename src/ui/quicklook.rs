@@ -219,12 +219,15 @@ impl QuickLook {
                 "rs" | "py" | "sh" | "md" | "json" | "toml" | "yaml" | "yml" | "css" | "js" | "ts" | "c" | "h" | "txt" | "log"
             );
         if !entry.is_dir && is_text && entry.path.is_file() {
-            if let Ok(bytes) = std::fs::read(&entry.path) {
-                let slice = &bytes[..bytes.len().min(TEXT_MAX_BYTES)];
-                let txt = String::from_utf8_lossy(slice);
-                self.text_view.buffer().set_text(&txt);
-                self.stack.set_visible_child_name("text");
-                return;
+            if let Ok(file) = std::fs::File::open(&entry.path) {
+                use std::io::Read;
+                let mut bytes = Vec::with_capacity(TEXT_MAX_BYTES);
+                if file.take(TEXT_MAX_BYTES as u64).read_to_end(&mut bytes).is_ok() {
+                    let txt = String::from_utf8_lossy(&bytes);
+                    self.text_view.buffer().set_text(&txt);
+                    self.stack.set_visible_child_name("text");
+                    return;
+                }
             }
         }
 

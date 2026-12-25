@@ -8,6 +8,7 @@ use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::fs;
+use std::io::Read;
 use std::rc::Rc;
 
 pub struct PreviewPane {
@@ -190,10 +191,13 @@ impl PreviewPane {
                 }
             });
         } else if !e.is_dir && e.content_type.starts_with("text/") && e.path.is_file() {
-            if let Ok(bytes) = fs::read(&e.path) {
-                let txt = String::from_utf8_lossy(&bytes[..bytes.len().min(8192)]);
-                self.text_view.buffer().set_text(&txt);
-                self.text_scroll.set_visible(true);
+            if let Ok(file) = fs::File::open(&e.path) {
+                let mut bytes = Vec::with_capacity(8192);
+                if file.take(8192).read_to_end(&mut bytes).is_ok() {
+                    let txt = String::from_utf8_lossy(&bytes);
+                    self.text_view.buffer().set_text(&txt);
+                    self.text_scroll.set_visible(true);
+                }
             }
         }
     }

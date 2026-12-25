@@ -89,3 +89,38 @@ pub fn set_color(paths: &[PathBuf], color: Option<&str>) {
     }
     save_all(&guard);
 }
+
+pub fn on_rename(old: &Path, new: &Path) {
+    let Ok(mut guard) = cache().write() else { return };
+    let old_prefix = format!("{}/", old.to_string_lossy().trim_end_matches('/'));
+    let old_key = old.to_string_lossy().to_string();
+    let new_base = new.to_string_lossy().to_string();
+    let mut updates: Vec<(String, String, String)> = Vec::new();
+    for (k, v) in guard.iter() {
+        if k == &old_key {
+            updates.push((k.clone(), new_base.clone(), v.clone()));
+        } else if let Some(rel) = k.strip_prefix(&old_prefix) {
+            updates.push((k.clone(), format!("{}/{rel}", new_base.trim_end_matches('/')), v.clone()));
+        }
+    }
+    if !updates.is_empty() {
+        for (old_k, _, _) in &updates {
+            guard.remove(old_k);
+        }
+        for (_, new_k, v) in updates {
+            guard.insert(new_k, v);
+        }
+        save_all(&guard);
+    }
+}
+
+pub fn on_remove(path: &Path) {
+    let Ok(mut guard) = cache().write() else { return };
+    let key = path.to_string_lossy().to_string();
+    let prefix = format!("{}/", key.trim_end_matches('/'));
+    let before = guard.len();
+    guard.retain(|k, _| k != &key && !k.starts_with(&prefix));
+    if guard.len() != before {
+        save_all(&guard);
+    }
+}
