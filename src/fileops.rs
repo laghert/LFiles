@@ -214,3 +214,13 @@ pub fn free_space(path: &Path) -> Option<u64> {
         .ok()?;
     Some(info.attribute_uint64("filesystem::free"))
 }
+
+/// Miejsce, w którym naprawdę leżą dane dla podanego punktu montowania. W systemach atomic `/`
+/// to pełny obraz tylko do odczytu, a pliki trafiają na dysk pod `/var`.
+pub fn data_mount(path: &Path) -> &Path {
+    if path == Path::new("/") && Path::new("/run/ostree-booted").exists() {
+        Path::new("/var")
+    } else {
+        path
+    }
+}

@@ -1514,7 +1514,7 @@ pub fn show_drive_properties_dialog(
     name: &str,
     mount_path: &Path,
 ) {
-    let f = gio::File::for_path(mount_path);
+    let f = gio::File::for_path(crate::fileops::data_mount(mount_path));
     let info = f
         .query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE)
         .ok();
