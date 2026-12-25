@@ -1200,11 +1200,11 @@ impl AppWindow {
                     let dest = e.path.parent().unwrap_or(Path::new("/tmp")).to_path_buf();
                     let ap = e.path.clone();
                     let aw_c = aw.clone();
-                    glib::MainContext::default().spawn_local(async move {
-                        let _ = gio::spawn_blocking(move || tools::extract_archive(&ap, &dest)).await;
+                    let parent = aw.win.clone().upcast::<gtk4::Widget>();
+                    dialogs::extract_with_prompt(&parent, ap, dest, Vec::new(), None, std::rc::Rc::new(move || {
                         aw_c.reload();
                         aw_c.toast("Rozpakowano archiwum");
-                    });
+                    }));
                 }
             }
         }));
