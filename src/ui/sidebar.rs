@@ -8,7 +8,7 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -525,7 +525,7 @@ impl Sidebar {
         let sizes = if let Some((used, total)) = size_override {
             Some((total.saturating_sub(used), total))
         } else {
-            let f = gio::File::for_path(mount_path);
+            let f = gio::File::for_path(crate::fileops::data_mount(Path::new(mount_path)));
             f.query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE)
                 .ok()
                 .map(|info| {
