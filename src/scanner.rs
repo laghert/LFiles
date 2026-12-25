@@ -52,6 +52,26 @@ pub fn format_date(secs: i64) -> String {
     String::new()
 }
 
+pub const DATE_GROUPS: [&str; 5] = ["Dzisiaj", "Wczoraj", "Ostatnie 7 dni", "W tym miesiącu", "Starsze"];
+
+/// Numer grupy w `DATE_GROUPS`; `ages` to początki doby dziś, wczoraj i tydzień temu oraz początek miesiąca.
+pub fn date_group(mtime: i64, ages: [i64; 4]) -> usize {
+    ages.iter().position(|&start| mtime >= start).unwrap_or(4)
+}
+
+pub fn date_group_starts() -> [i64; 4] {
+    use gtk4::glib::DateTime;
+    let Ok(now) = DateTime::now_local() else { return [0; 4] };
+    let Ok(today) = DateTime::from_local(now.year(), now.month(), now.day_of_month(), 0, 0, 0.0) else {
+        return [0; 4];
+    };
+    let back = |days: i32| today.add_days(-days).map(|d| d.to_unix()).unwrap_or(0);
+    let week = back(6);
+    // Początek miesiąca nie może być później niż początek tygodnia, inaczej grupy by się przeplatały.
+    let month = back(now.day_of_month() - 1).min(week);
+    [today.to_unix(), back(1), week, month]
+}
+
 /// Krótka data do listy plików; pełną pokazują właściwości.
 pub fn short_date(secs: i64) -> String {
     use gtk4::glib::DateTime;
@@ -253,15 +273,17 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     ab.len().cmp(&bb.len())
 }
 
-pub fn sort_entries(entries: &mut [FileEntry], sort_key: SortKey, reverse: bool) {
+pub fn sort_entries(entries: &mut [FileEntry], key: SortKey, reverse: bool) {
     entries.sort_by(|a, b| {
-        // Folders always first (macOS Finder / Nautilus standard)
-        match (a.is_dir, b.is_dir) {
-            (true, false) => return std::cmp::Ordering::Less,
-            (false, true) => return std::cmp::Ordering::Greater,
-            _ => {}
+        // Foldery na górze, poza sortowaniem po dacie: tam liczy się sama chronologia.
+        if key != SortKey::Date {
+            match (a.is_dir, b.is_dir) {
+                (true, false) => return std::cmp::Ordering::Less,
+                (false, true) => return std::cmp::Ordering::Greater,
+                _ => {}
+            }
         }
-        let ord = match sort_key {
+        let ord = match key {
             SortKey::Name => natural_cmp(&a.name_lower, &b.name_lower),
             SortKey::Size => a.size.cmp(&b.size),
             SortKey::Type => a.content_type.cmp(&b.content_type),
@@ -338,4 +360,16 @@ pub fn scan_gio_uri(
     }
     sort_entries(&mut entries, sort_key, sort_reverse);
     Ok(entries)
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn date_groups_follow_age() {
+        let ages = [1000, 900, 400, 100];
+        let got: Vec<usize> = [1500, 1000, 950, 500, 200, 50].iter().map(|&t| date_group(t, ages)).collect();
+        assert_eq!(got, [0, 0, 1, 2, 3, 4]);
+    }
 }

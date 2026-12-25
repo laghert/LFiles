@@ -116,7 +116,7 @@ columnview.file-view { margin: 0 12px; }
 .file-view > listview > row:selected:hover {
   background-color: alpha(@accent_bg_color, 0.30);
 }
-.file-view > listview > row > cell { padding: 10px 8px; }
+.file-view > listview > row > cell { padding: 8px 8px; }
 .file-view > listview > row > cell:first-child { padding-left: 12px; }
 .file-view > listview > row > cell:last-child { padding-right: 12px; }
 .file-view > header > button:first-child { padding-left: 12px; }
@@ -462,3 +462,13 @@ popover modelbutton {
 .batch-pill .trash-action { color: @error_bg_color; }
 .path-copy-btn { opacity: 0; }
 .path-crumbs-frame:hover .path-copy-btn, .path-copy-btn:focus-visible { opacity: 0.8; }
+
+/* --- Szukanie w pasku ścieżki, filtry i nagłówki dat ----------------- */
+.path-crumbs-frame { background: alpha(currentColor, 0.06); }
+.path-crumbs-frame:hover { background: alpha(currentColor, 0.09); }
+entry.path-search { background: transparent; box-shadow: none; border: none; outline: none; min-height: 30px; }
+entry.path-search:focus-within { background: alpha(currentColor, 0.07); border-radius: 9px; }
+.filter-row { padding: 2px 16px 8px 16px; }
+.sort-button > button { font-weight: 600; font-size: 0.9em; }
+.date-heading { padding: 12px 12px 4px 12px; font-size: 0.86em; font-weight: 700; color: @accent_color; }
+.file-view > listview > row > cell .name-cell label { font-weight: 600; }

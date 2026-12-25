@@ -1,4 +1,4 @@
-use crate::scanner::{FileEntry, format_date, short_date, human_size, scan_dir, SortKey};
+use crate::scanner::{FileEntry, format_date, short_date, human_size, scan_dir, SortKey, DATE_GROUPS, date_group, date_group_starts};
 use crate::tags;
 use crate::thumbs;
 use crate::ui::quicklook::icon_for_entry;
@@ -7,7 +7,8 @@ use gtk4::gio;
 use gtk4::glib;
 use gtk4::pango;
 use gtk4::prelude::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -64,7 +65,7 @@ pub struct ViewCallbacks {
     pub on_drop: Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>,
     pub on_columns_nav: Rc<dyn Fn(PathBuf)>,
     pub on_open_tab: Rc<dyn Fn(PathBuf)>,
-    pub on_sort: Rc<dyn Fn(SortKey)>,
+    pub on_sort: Rc<dyn Fn(SortKey, bool)>,
 }
 
 pub struct FileViews {
@@ -85,6 +86,11 @@ pub struct FileViews {
     current_dir: Rc<RefCell<PathBuf>>,
     pub mode: Rc<RefCell<ViewMode>>,
     sort_cfg: Rc<RefCell<(bool, SortKey, bool)>>,
+    sections: gtk4::SortListModel,
+    /// Strzałka w nagłówku jest właśnie ustawiana przez nas, nie przez kliknięcie.
+    sort_syncing: Rc<Cell<bool>>,
+    /// Gdzie byliśmy w odwiedzonych folderach: przewinięcie i zaznaczenie.
+    memory: RefCell<HashMap<PathBuf, (f64, Vec<PathBuf>)>>,
 }
 
 /// Nazwy plików łamią się bez dopisywanych myślników.
@@ -339,7 +345,8 @@ impl FileViews {
             .transition_duration(150)
             .build();
         let store = gio::ListStore::new::<glib::BoxedAnyObject>();
-        let selection = gtk4::MultiSelection::new(Some(store.clone()));
+        let sections = gtk4::SortListModel::new(Some(store.clone()), None::<gtk4::Sorter>);
+        let selection = gtk4::MultiSelection::new(Some(sections.clone()));
 
         let list_view = gtk4::ColumnView::builder()
             .show_row_separators(false)
@@ -459,6 +466,9 @@ impl FileViews {
             current_dir: Rc::new(RefCell::new(PathBuf::from("/"))),
             mode: Rc::new(RefCell::new(ViewMode::List)),
             sort_cfg: Rc::new(RefCell::new((false, SortKey::Name, false))),
+            sections,
+            sort_syncing: Rc::new(Cell::new(false)),
+            memory: RefCell::default(),
         });
 
         views.setup_list_columns();
@@ -484,14 +494,14 @@ impl FileViews {
                 .hexpand(true)
                 .vexpand(true)
                 .css_classes(["name-cell"])
-                .height_request(scaled_px(34))
+                .height_request(scaled_px(36))
                 .build();
             let drag_box = gtk4::Box::builder()
                 .spacing(10)
                 .halign(gtk4::Align::Start)
                 .valign(gtk4::Align::Center)
                 .build();
-            let img = gtk4::Image::builder().pixel_size(scaled_px(24)).build();
+            let img = gtk4::Image::builder().pixel_size(scaled_px(32)).build();
             let lbl = gtk4::Label::builder()
                 .xalign(0.0)
                 .ellipsize(pango::EllipsizeMode::Middle)
@@ -551,7 +561,8 @@ impl FileViews {
             );
         });
 
-        f_name.connect_bind(|_, item| {
+        let current_dir = self.current_dir.clone();
+        f_name.connect_bind(move |_, item| {
             let Some(li) = item.downcast_ref::<gtk4::ListItem>() else { return };
             let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
             let entry = obj.borrow::<FileEntry>().clone();
@@ -584,7 +595,16 @@ impl FileViews {
             if !entry.is_dir && !entry.is_broken_symlink {
                 thumbs::load_thumbnail_async(&img, entry.path.clone(), entry.content_type.clone(), 48);
             }
-            lbl.set_text(&entry.name);
+            // Wynik z podfolderu: obok nazwy widać, gdzie leży.
+            let base = current_dir.borrow().clone();
+            match entry.path.parent().and_then(|p| p.strip_prefix(&base).ok()).filter(|r| !r.as_os_str().is_empty()) {
+                Some(rel) if base != Path::new("/") => lbl.set_markup(&format!(
+                    "{}  <span alpha=\"55%\" weight=\"normal\">{}</span>",
+                    glib::markup_escape_text(&entry.name),
+                    glib::markup_escape_text(&rel.to_string_lossy())
+                )),
+                _ => lbl.set_text(&entry.name),
+            }
             render_tag_dots(&tag_box, &entry.path);
 
             unsafe {
@@ -678,10 +698,14 @@ impl FileViews {
 
         if let Some(sorter) = self.list_view.sorter().and_then(|s| s.downcast::<gtk4::ColumnViewSorter>().ok()) {
             let on_sort = self.callbacks.on_sort.clone();
+            let syncing = self.sort_syncing.clone();
             sorter.connect_changed(move |s, _| {
+                if syncing.get() {
+                    return;
+                }
                 if let Some(col) = s.primary_sort_column() {
                     if let Some(key) = unsafe { col.data::<SortKey>("sort_key").map(|k| *k.as_ref()) } {
-                        on_sort(key);
+                        on_sort(key, s.primary_sort_order() == gtk4::SortType::Descending);
                     }
                 }
             });
@@ -897,8 +921,35 @@ impl FileViews {
         }
     }
 
+    fn scroll_adjustment(&self) -> Option<gtk4::Adjustment> {
+        match *self.mode.borrow() {
+            ViewMode::List => self.list_view.vadjustment(),
+            ViewMode::Grid => self.grid_view.vadjustment(),
+            _ => None,
+        }
+    }
+
     pub fn set_entries(self: &Rc<Self>, dir: &Path, entries: Vec<FileEntry>) {
-        *self.current_dir.borrow_mut() = dir.to_path_buf();
+        let previous = self.current_dir.replace(dir.to_path_buf());
+        let moved = previous != dir;
+        let here = (
+            self.scroll_adjustment().map(|a| a.value()).unwrap_or(0.0),
+            selected_entries_from(&self.selection, &self.store)
+                .into_iter()
+                .map(|e| e.path)
+                .collect::<Vec<_>>(),
+        );
+        let (scroll, selected) = if moved {
+            self.memory.borrow_mut().insert(previous.clone(), here);
+            let remembered = self.memory.borrow().get(dir).cloned();
+            match remembered {
+                Some(found) => found,
+                // W górę: zaznacz folder, z którego wychodzimy.
+                None => (0.0, previous.ancestors().find(|a| a.parent() == Some(dir)).map(Path::to_path_buf).into_iter().collect()),
+            }
+        } else {
+            here
+        };
         let objs: Vec<glib::Object> = entries
             .iter()
             .map(|e| glib::BoxedAnyObject::new(e.clone()).upcast())
@@ -912,6 +963,16 @@ impl FileViews {
             self.rebuild_miller(dir);
         }
         self.refresh_visible_page();
+        if !selected.is_empty() {
+            self.select_paths(&selected);
+        }
+        if let Some(adj) = self.scroll_adjustment() {
+            // Po przeliczeniu układu, inaczej zakres przewijania jest jeszcze stary.
+            glib::timeout_add_local_once(std::time::Duration::from_millis(30), move || adj.set_value(scroll));
+        }
+        if moved {
+            calcite::motion::fade_in(&self.stack);
+        }
     }
 
     pub fn set_mode(self: &Rc<Self>, mode: ViewMode) {
@@ -942,6 +1003,53 @@ impl FileViews {
 
     pub fn set_sort_settings(&self, show_hidden: bool, sort_key: SortKey, sort_reverse: bool) {
         *self.sort_cfg.borrow_mut() = (show_hidden, sort_key, sort_reverse);
+        self.sync_sort_arrow(sort_key, sort_reverse);
+        self.sync_sections(sort_key, sort_reverse);
+    }
+
+    fn sync_sort_arrow(&self, key: SortKey, descending: bool) {
+        let columns = self.list_view.columns();
+        let column = (0..columns.n_items())
+            .filter_map(|i| columns.item(i).and_downcast::<gtk4::ColumnViewColumn>())
+            .find(|c| unsafe { c.data::<SortKey>("sort_key").map(|k| *k.as_ref()) } == Some(key));
+        let order = if descending { gtk4::SortType::Descending } else { gtk4::SortType::Ascending };
+        self.sort_syncing.set(true);
+        // Bez wyzerowania GTK zostawia strzałkę także przy poprzedniej kolumnie.
+        self.list_view.sort_by_column(None::<&gtk4::ColumnViewColumn>, order);
+        self.list_view.sort_by_column(column.as_ref(), order);
+        self.sort_syncing.set(false);
+    }
+
+    /// Nagłówki „Dzisiaj”, „Wczoraj”… mają sens tylko przy sortowaniu po dacie.
+    fn sync_sections(&self, key: SortKey, descending: bool) {
+        if key != SortKey::Date {
+            self.list_view.set_header_factory(None::<&gtk4::ListItemFactory>);
+            self.sections.set_section_sorter(None::<&gtk4::Sorter>);
+            return;
+        }
+        let ages = date_group_starts();
+        let group = move |obj: &glib::Object| {
+            obj.downcast_ref::<glib::BoxedAnyObject>()
+                .map(|o| date_group(o.borrow::<FileEntry>().mtime, ages))
+                .unwrap_or(4)
+        };
+        self.sections.set_section_sorter(Some(&gtk4::CustomSorter::new(move |a, b| {
+            let order = group(a).cmp(&group(b));
+            if descending { order.into() } else { order.reverse().into() }
+        })));
+        let headers = gtk4::SignalListItemFactory::new();
+        headers.connect_setup(|_, item| {
+            if let Some(header) = item.downcast_ref::<gtk4::ListHeader>() {
+                header.set_child(Some(&gtk4::Label::builder().xalign(0.0).css_classes(["date-heading"]).build()));
+            }
+        });
+        headers.connect_bind(move |_, item| {
+            let Some(header) = item.downcast_ref::<gtk4::ListHeader>() else { return };
+            if let (Some(obj), Some(label)) = (header.item(), header.child().and_downcast::<gtk4::Label>()) {
+                label.set_text(DATE_GROUPS[group(&obj)]);
+            }
+        });
+        self.list_view.set_header_factory(Some(&headers));
     }
 
     pub fn select_paths(&self, paths: &[PathBuf]) -> Vec<FileEntry> {

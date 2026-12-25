@@ -30,6 +30,32 @@ use std::sync::{Arc, Mutex};
 pub const APP_ID: &str = "dev.crystalde.LFiles";
 pub const APP_NAME: &str = "LFiles";
 
+const KINDS: [&str; 6] = ["Wszystko", "Foldery", "Obrazy", "Filmy", "Dokumenty", "Archiwa"];
+
+const SORT_CHOICES: [(&str, SortKey, bool); 5] = [
+    ("Nazwa A–Z", SortKey::Name, false),
+    ("Najnowsze", SortKey::Date, true),
+    ("Najstarsze", SortKey::Date, false),
+    ("Największe", SortKey::Size, true),
+    ("Typ", SortKey::Type, false),
+];
+
+/// Czy wpis pasuje do filtra o numerze z `KINDS`.
+fn kind_matches(kind: usize, e: &FileEntry) -> bool {
+    let t = e.content_type.as_str();
+    let archive = ["zip", "tar", "7z", "rar", "compressed", "gzip", "zstd", "-xz", "bzip"]
+        .iter()
+        .any(|part| t.contains(part));
+    match kind {
+        1 => e.is_dir,
+        2 => t.starts_with("image/"),
+        3 => t.starts_with("video/"),
+        4 => !archive && (t.starts_with("text/") || ["pdf", "document", "msword", "sheet", "presentation"].iter().any(|p| t.contains(p))),
+        5 => archive && !t.contains("document"),
+        _ => true,
+    }
+}
+
 #[derive(Clone)]
 struct ClipboardState {
     paths: Vec<PathBuf>,
@@ -170,8 +196,11 @@ pub struct AppWindow {
     progress_lbl: gtk4::Label,
     progress_bar: gtk4::ProgressBar,
     transfer_cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
-    search_bar: gtk4::SearchBar,
     search_entry: gtk4::SearchEntry,
+    kind_filter: Segmented,
+    sort_label: gtk4::Label,
+    /// Numer ostatniego szukania: wyniki starszych są porzucane.
+    search_seq: Cell<u64>,
     dual_btn: gtk4::ToggleButton,
     cfg: Rc<RefCell<AppSettings>>,
     clipboard: Rc<RefCell<Option<ClipboardState>>>,
@@ -276,6 +305,13 @@ impl AppWindow {
         });
         top_path_pill.append(&path_scroll);
         top_path_pill.append(&top_copy_btn);
+        let search_entry = gtk4::SearchEntry::builder()
+            .placeholder_text("Szukaj tu i w podfolderach")
+            .width_chars(18)
+            .search_delay(180)
+            .css_classes(["path-search"])
+            .build();
+        top_path_pill.append(&search_entry);
         top_path_stack.add_named(&top_path_pill, Some("crumbs"));
 
         let top_path_entry = gtk4::Entry::builder()
@@ -367,11 +403,6 @@ impl AppWindow {
         let pop = more_pop.clone();
         shortcuts_btn.connect_clicked(move |_| pop.popdown());
 
-        let search_btn = gtk4::ToggleButton::builder()
-            .icon_name("system-search-symbolic")
-            .tooltip_text("Szukaj (Ctrl+F)")
-            .build();
-        bar.append(&search_btn);
         bar.append(&view_switch);
 
         let new_menu = gio::Menu::new();
@@ -395,27 +426,29 @@ impl AppWindow {
         bar.append(&gtk4::WindowControls::new(gtk4::PackType::End));
         main_tv.add_top_bar(&hb);
 
-        let search_bar = gtk4::SearchBar::builder().show_close_button(true).build();
-        let sbox = gtk4::Box::builder().spacing(8).build();
-        let search_entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Filtruj ten folder…")
-            .hexpand(true)
+        // Pasek filtrów i sortowania pod ścieżką
+        let kind_filter = Segmented::new(30, 12.0);
+        kind_filter.set_items(
+            KINDS.iter().map(|k| Segment { label: k.to_string(), tooltip: String::new() }).collect(),
+            0,
+        );
+        kind_filter.set_size_request(520, -1);
+        kind_filter.set_halign(gtk4::Align::Start);
+        kind_filter.set_hexpand(true);
+        let sort_label = gtk4::Label::new(None);
+        let sort_box = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(2).build();
+        let sort_pop = gtk4::Popover::builder().child(&sort_box).build();
+        let sort_btn = gtk4::MenuButton::builder()
+            .child(&sort_label)
+            .popover(&sort_pop)
+            .css_classes(["flat", "sort-button"])
             .build();
-        let deep_btn = gtk4::Button::builder()
-            .label("Szukaj głęboko (rg)")
-            .tooltip_text("Przeszukaj podfoldery i treść plików (Ctrl+Shift+F)")
-            .build();
-        sbox.append(&search_entry);
-        sbox.append(&deep_btn);
-        search_bar.set_child(Some(
-            &adw::Clamp::builder().maximum_size(680).child(&sbox).build(),
-        ));
-        search_bar.connect_entry(&search_entry);
-        search_btn
-            .bind_property("active", &search_bar, "search-mode-enabled")
-            .bidirectional()
-            .build();
-        main_tv.add_top_bar(&search_bar);
+        let filter_row = gtk4::Box::builder().spacing(12).css_classes(["filter-row"]).build();
+        filter_row.append(&kind_filter);
+        filter_row.append(&sort_btn);
+        main_tv.add_top_bar(&filter_row);
+        // Pisanie gdziekolwiek nad listą plików trafia do szukania.
+        search_entry.set_key_capture_widget(Some(&main_tv));
 
         // TabBar with + button & context menu
         let tab_menu = gio::Menu::new();
@@ -639,8 +672,10 @@ impl AppWindow {
             progress_lbl,
             progress_bar,
             transfer_cancel,
-            search_bar,
             search_entry,
+            kind_filter,
+            sort_label,
+            search_seq: Cell::new(0),
             dual_btn: dual_btn.clone(),
             cfg: Rc::new(RefCell::new(cfg)),
             clipboard: Rc::new(RefCell::new(None)),
@@ -688,6 +723,26 @@ impl AppWindow {
             aw_pe_act.commit_path_edit(&raw);
         });
 
+        let aw_kind = aw.clone();
+        aw.kind_filter.connect_picked(move |i| {
+            aw_kind.kind_filter.select(i);
+            aw_kind.apply_filter();
+        });
+        for (text, key, desc) in SORT_CHOICES {
+            let item = gtk4::Button::builder()
+                .label(text)
+                .css_classes(["flat", "calcite-menu-item"])
+                .build();
+            let aw_sort = aw.clone();
+            let pop = sort_pop.clone();
+            item.connect_clicked(move |_| {
+                pop.popdown();
+                aw_sort.set_sort(key, desc);
+            });
+            sort_box.append(&item);
+        }
+        aw.update_sort_label();
+
         let pe_focus = gtk4::EventControllerFocus::new();
         let aw_pe_blur = aw.clone();
         pe_focus.connect_leave(move |_| {
@@ -718,8 +773,6 @@ impl AppWindow {
             glib::Propagation::Stop
         });
 
-        let aw_deep = aw.clone();
-        deep_btn.connect_clicked(move |_| aw_deep.open_deep_search());
         let aw_nt2 = aw.clone();
         tab_add_btn.connect_clicked(move |_| {
             let loc = aw_nt2.active_pane_loc();
@@ -872,8 +925,8 @@ impl AppWindow {
                 on_open_tab: Rc::new(move |dir| {
                     aw_tab.new_tab(&dir.to_string_lossy());
                 }),
-                on_sort: Rc::new(move |key| {
-                    aw_sort.sort_by(key);
+                on_sort: Rc::new(move |key, descending| {
+                    aw_sort.sort_by(key, descending);
                 }),
             });
 
@@ -1012,18 +1065,33 @@ impl AppWindow {
         }
     }
 
-    fn sort_by(self: &Rc<Self>, key: SortKey) {
+    /// Kliknięcie nagłówka: nowa kolumna zaczyna od najbardziej przydatnego kierunku.
+    fn sort_by(self: &Rc<Self>, key: SortKey, descending: bool) {
+        let same = self.cfg.borrow().sort_key_enum() == key;
+        let descending = if same { descending } else { matches!(key, SortKey::Date | SortKey::Size) };
+        self.set_sort(key, descending);
+    }
+
+    fn set_sort(self: &Rc<Self>, key: SortKey, descending: bool) {
         {
             let mut c = self.cfg.borrow_mut();
-            if c.sort_key_enum() == key {
-                c.sort_reverse = !c.sort_reverse;
-            } else {
-                c.set_sort_key(key);
-                c.sort_reverse = false;
-            }
+            c.set_sort_key(key);
+            c.sort_reverse = descending;
             settings::save(&c);
         }
+        self.update_sort_label();
         self.reload();
+    }
+
+    fn update_sort_label(&self) {
+        let c = self.cfg.borrow();
+        let current = (c.sort_key_enum(), c.sort_reverse);
+        let text = SORT_CHOICES
+            .iter()
+            .find(|(_, k, d)| (*k, *d) == current)
+            .map(|(t, ..)| *t)
+            .unwrap_or("Własne");
+        self.sort_label.set_text(&format!("Sortuj: {text}"));
     }
 
     fn wire_controls(
@@ -1074,9 +1142,11 @@ impl AppWindow {
         });
 
         let aw_c = self.clone();
-        self.search_entry.connect_search_changed(move |e| {
-            let q = e.text().to_string().to_lowercase();
-            aw_c.apply_filter(&q);
+        self.search_entry.connect_search_changed(move |_| aw_c.apply_filter());
+        let aw_c = self.clone();
+        self.search_entry.connect_stop_search(move |e| {
+            e.set_text("");
+            aw_c.active_views().list_view.grab_focus();
         });
 
         let keys = gtk4::EventControllerKey::builder()
@@ -1112,7 +1182,13 @@ impl AppWindow {
                 return glib::Propagation::Proceed;
             }
 
-            if !ctrl && !alt && !shift && key == gdk::Key::space && !aw_k.search_bar.is_search_mode() {
+            let searching = gtk4::prelude::GtkWindowExt::focus(&aw_k.win)
+                .is_some_and(|w| w.is_ancestor(&aw_k.search_entry) || w == *aw_k.search_entry.upcast_ref::<gtk4::Widget>());
+            // W polu szukania klawisze edycji należą do tekstu, nie do plików.
+            if searching && (ctrl && matches!(key.to_lower(), gdk::Key::c | gdk::Key::x | gdk::Key::v | gdk::Key::z | gdk::Key::a) || matches!(key, gdk::Key::Delete | gdk::Key::BackSpace | gdk::Key::space)) {
+                return glib::Propagation::Proceed;
+            }
+            if !ctrl && !alt && !shift && key == gdk::Key::space {
                 aw_k.toggle_quicklook();
                 return glib::Propagation::Stop;
             }
@@ -1176,7 +1252,6 @@ impl AppWindow {
                 return glib::Propagation::Stop;
             }
             if ctrl && (key == gdk::Key::f || key == gdk::Key::F) {
-                aw_k.search_bar.set_search_mode(true);
                 aw_k.search_entry.grab_focus();
                 return glib::Propagation::Stop;
             }
@@ -1606,6 +1681,7 @@ impl AppWindow {
                 tw.panes[idx].forward_stack.borrow_mut().clear();
             }
         }
+        self.reset_filters();
         *tw.panes[idx].loc.borrow_mut() = loc_str.clone();
         self.sidebar.select_target(&loc_str);
         self.load_location_into(&tw, idx, &loc_str);
@@ -1729,6 +1805,10 @@ impl AppWindow {
                     return;
                 }
                 *tw_load.panes[idx].all_entries.borrow_mut() = entries.clone();
+                if idx == tw_load.active_idx.get() && tw_load.page == aw_load.current_tab().page && aw_load.filtering() {
+                    aw_load.apply_filter();
+                    return;
+                }
                 tw_load.panes[idx].views.set_entries(Path::new(&loc_s), entries);
                 if idx == tw_load.active_idx.get() && tw_load.page == aw_load.current_tab().page {
                     aw_load.update_status(&loc_s);
@@ -1769,24 +1849,72 @@ impl AppWindow {
         }
     }
 
-    fn apply_filter(self: &Rc<Self>, query: &str) {
+    /// Filtr typu i szukany tekst: najpierw ten folder, potem dochodzą wyniki z podfolderów.
+    fn apply_filter(self: &Rc<Self>) {
+        let query = self.search_entry.text().to_lowercase();
+        let kind = self.kind_filter.selected();
         let tw = self.current_tab();
-        let pane = &tw.panes[tw.active_idx.get()];
-        let dir = PathBuf::from(pane.loc.borrow().as_str());
-        if query.is_empty() {
-            let entries = pane.all_entries.borrow().clone();
-            pane.views.set_entries(&dir, entries);
-        } else {
-            let filtered: Vec<FileEntry> = pane
-                .all_entries
-                .borrow()
-                .iter()
-                .filter(|e| e.name.to_lowercase().contains(query))
-                .cloned()
-                .collect();
-            pane.views.set_entries(&dir, filtered);
+        let idx = tw.active_idx.get();
+        let pane = &tw.panes[idx];
+        let loc = pane.loc.borrow().clone();
+        let dir = PathBuf::from(&loc);
+        let found: Vec<FileEntry> = pane
+            .all_entries
+            .borrow()
+            .iter()
+            .filter(|e| e.name_lower.contains(&query) && kind_matches(kind, e))
+            .cloned()
+            .collect();
+        pane.views.set_entries(&dir, found.clone());
+        self.update_status(&loc);
+
+        let seq = self.search_seq.get().wrapping_add(1);
+        self.search_seq.set(seq);
+        if query.chars().count() < 2 || !dir.is_dir() {
+            return;
         }
-        self.update_status(&dir.to_string_lossy());
+        let (key, reverse) = {
+            let c = self.cfg.borrow();
+            (c.sort_key_enum(), c.sort_reverse)
+        };
+        let aw = self.clone();
+        let tw = tw.clone();
+        glib::MainContext::default().spawn_local(async move {
+            let (root, q) = (dir.clone(), query.clone());
+            let Ok(paths) = gio::spawn_blocking(move || {
+                let hits = std::cell::RefCell::new(Vec::new());
+                tools::deep_search_streaming(&root, &q, false, |batch| hits.borrow_mut().extend(batch));
+                hits.into_inner()
+                    .into_iter()
+                    .filter(|p: &PathBuf| p.parent() != Some(root.as_path()))
+                    .filter_map(|p| scanner::entry_from_path(&p))
+                    .collect::<Vec<_>>()
+            })
+            .await
+            else {
+                return;
+            };
+            let pane = &tw.panes[idx];
+            if aw.search_seq.get() != seq || *pane.loc.borrow() != loc {
+                return;
+            }
+            let mut all = found;
+            all.extend(paths.into_iter().filter(|e| kind_matches(kind, e)));
+            scanner::sort_entries(&mut all, key, reverse);
+            pane.views.set_entries(&dir, all);
+            aw.update_status(&loc);
+        });
+    }
+
+    /// Po wejściu w inny folder filtry wracają do stanu wyjściowego.
+    fn reset_filters(&self) {
+        self.search_seq.set(self.search_seq.get().wrapping_add(1));
+        self.search_entry.set_text("");
+        self.kind_filter.select(0);
+    }
+
+    fn filtering(&self) -> bool {
+        !self.search_entry.text().is_empty() || self.kind_filter.selected() != 0
     }
 
     fn open_deep_search(self: &Rc<Self>) {
