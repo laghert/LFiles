@@ -339,8 +339,16 @@ impl AppWindow {
             .group(&btn_list)
             .active(initial_mode == ViewMode::Grid)
             .build();
+        // Ikona motywu ma pierwszeństwo: własna ginie, gdy lokalny `hicolor` nie zna katalogu `actions`.
+        let columns_icon = if gdk::Display::default()
+            .is_some_and(|d| gtk4::IconTheme::for_display(&d).has_icon("view-column-symbolic"))
+        {
+            "view-column-symbolic"
+        } else {
+            "odysseus-view-columns-symbolic"
+        };
         let btn_cols = gtk4::ToggleButton::builder()
-            .icon_name("odysseus-view-columns-symbolic")
+            .icon_name(columns_icon)
             .tooltip_text("Kolumny (Ctrl+3)")
             .group(&btn_list)
             .active(initial_mode == ViewMode::Columns)
@@ -362,7 +370,7 @@ impl AppWindow {
         view_switch.set_icons(&[
             "view-list-symbolic",
             "view-grid-symbolic",
-            "odysseus-view-columns-symbolic",
+            columns_icon,
             "folder-pictures-symbolic",
         ]);
         view_switch.set_size_request(152, -1);
@@ -744,7 +752,6 @@ impl AppWindow {
             });
             sort_box.append(&item);
         }
-        aw.update_sort_label();
 
         let pe_focus = gtk4::EventControllerFocus::new();
         let aw_pe_blur = aw.clone();
