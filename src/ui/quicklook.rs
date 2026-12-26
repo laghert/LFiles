@@ -15,6 +15,64 @@ thread_local! {
     static ICON_CACHE: RefCell<HashMap<String, gio::Icon>> = RefCell::new(HashMap::new());
 }
 
+/// Ikona katalogu użytkownika (Pobrane, Obrazy…). O tym, który to który, decyduje XDG,
+/// więc działa w każdym języku; nazwy to zapas na brak `user-dirs.dirs`.
+fn special_folder_icon(path: &std::path::Path) -> Option<&'static str> {
+    use gtk4::glib::UserDirectory as Dir;
+    thread_local! {
+        static KNOWN: Vec<(std::path::PathBuf, &'static str)> = {
+            let home = gtk4::glib::home_dir();
+            [
+                (Dir::Desktop, "user-desktop"),
+                (Dir::Documents, "folder-documents"),
+                (Dir::Downloads, "folder-download"),
+                (Dir::Music, "folder-music"),
+                (Dir::Pictures, "folder-pictures"),
+                (Dir::Videos, "folder-videos"),
+                (Dir::Templates, "folder-templates"),
+                (Dir::PublicShare, "folder-publicshare"),
+            ]
+            .into_iter()
+            // Wyłączony katalog XDG wskazuje na sam dom.
+            .filter_map(|(dir, icon)| gtk4::glib::user_special_dir(dir).filter(|p| *p != home).map(|p| (p, icon)))
+            .collect()
+        };
+    }
+    if let Some(icon) = KNOWN.with(|k| k.iter().find(|(p, _)| p == path).map(|(_, i)| *i)) {
+        return Some(icon);
+    }
+    if path.parent() != Some(gtk4::glib::home_dir().as_path()) {
+        return None;
+    }
+    icon_by_name(path.file_name()?.to_str()?)
+}
+
+fn icon_by_name(name: &str) -> Option<&'static str> {
+    const NAMES: [(&str, &[&str]); 8] = [
+        ("user-desktop", &["desktop", "pulpit", "schreibtisch", "bureau", "escritorio", "scrivania", "рабочий стол"]),
+        ("folder-documents", &["documents", "dokumenty", "dokumente", "documentos", "documenti", "документы"]),
+        ("folder-download", &["downloads", "pobrane", "téléchargements", "descargas", "scaricati", "загрузки"]),
+        ("folder-music", &["music", "muzyka", "musik", "musique", "música", "musica", "музыка"]),
+        ("folder-pictures", &["pictures", "obrazy", "bilder", "images", "imágenes", "immagini", "изображения", "zdjęcia"]),
+        ("folder-videos", &["videos", "wideo", "vidéos", "vídeos", "video", "filmy", "видео"]),
+        ("folder-templates", &["templates", "szablony", "vorlagen", "modèles", "plantillas", "modelli", "шаблоны"]),
+        ("folder-publicshare", &["public", "publiczny", "öffentlich", "público", "pubblici", "общедоступные"]),
+    ];
+    let lower = name.to_lowercase();
+    NAMES.iter().find(|(_, names)| names.contains(&lower.as_str())).map(|(icon, _)| *icon)
+}
+
+#[cfg(test)]
+mod folder_tests {
+    #[test]
+    fn known_names_in_several_languages() {
+        assert_eq!(super::icon_by_name("Pobrane"), Some("folder-download"));
+        assert_eq!(super::icon_by_name("Vidéos"), Some("folder-videos"));
+        assert_eq!(super::icon_by_name("ОБРАЗЫ"), None);
+        assert_eq!(super::icon_by_name("Android"), None);
+    }
+}
+
 pub fn icon_for_entry(entry: &FileEntry) -> gio::Icon {
     if entry.is_dir {
         if let Some(custom) = crate::folder_colors::get_icon_name(&entry.path) {
@@ -25,10 +83,11 @@ pub fn icon_for_entry(entry: &FileEntry) -> gio::Icon {
                     .clone()
             });
         }
+        let name = special_folder_icon(&entry.path).unwrap_or("folder");
         return ICON_CACHE.with(|c| {
             let mut m = c.borrow_mut();
-            m.entry("dir:default".to_string())
-                .or_insert_with(|| gio::ThemedIcon::new("folder").upcast())
+            m.entry(format!("dir:{name}"))
+                .or_insert_with(|| gio::ThemedIcon::from_names(&[name, "folder"]).upcast())
                 .clone()
         });
     }

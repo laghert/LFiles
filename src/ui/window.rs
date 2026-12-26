@@ -199,6 +199,8 @@ pub struct AppWindow {
     search_entry: gtk4::SearchEntry,
     kind_filter: Segmented,
     sort_label: gtk4::Label,
+    /// Sortowanie katalogu domowego: zwykłe, niezależne od reszty.
+    home_sort: Cell<(SortKey, bool)>,
     /// Numer ostatniego szukania: wyniki starszych są porzucane.
     search_seq: Cell<u64>,
     dual_btn: gtk4::ToggleButton,
@@ -675,6 +677,7 @@ impl AppWindow {
             search_entry,
             kind_filter,
             sort_label,
+            home_sort: Cell::new((SortKey::Name, false)),
             search_seq: Cell::new(0),
             dual_btn: dual_btn.clone(),
             cfg: Rc::new(RefCell::new(cfg)),
@@ -1067,25 +1070,34 @@ impl AppWindow {
 
     /// Kliknięcie nagłówka: nowa kolumna zaczyna od najbardziej przydatnego kierunku.
     fn sort_by(self: &Rc<Self>, key: SortKey, descending: bool) {
-        let same = self.cfg.borrow().sort_key_enum() == key;
+        let same = self.sort_for(&self.active_pane_loc()).0 == key;
         let descending = if same { descending } else { matches!(key, SortKey::Date | SortKey::Size) };
         self.set_sort(key, descending);
     }
 
+    fn sort_for(&self, loc: &str) -> (SortKey, bool) {
+        if Path::new(loc) == glib::home_dir() {
+            return self.home_sort.get();
+        }
+        let c = self.cfg.borrow();
+        (c.sort_key_enum(), c.sort_reverse)
+    }
+
     fn set_sort(self: &Rc<Self>, key: SortKey, descending: bool) {
-        {
+        if Path::new(&self.active_pane_loc()) == glib::home_dir() {
+            self.home_sort.set((key, descending));
+        } else {
             let mut c = self.cfg.borrow_mut();
             c.set_sort_key(key);
             c.sort_reverse = descending;
             settings::save(&c);
         }
-        self.update_sort_label();
         self.reload();
+        self.update_sort_label();
     }
 
     fn update_sort_label(&self) {
-        let c = self.cfg.borrow();
-        let current = (c.sort_key_enum(), c.sort_reverse);
+        let current = self.sort_for(&self.active_pane_loc());
         let text = SORT_CHOICES
             .iter()
             .find(|(_, k, d)| (*k, *d) == current)
@@ -1706,8 +1718,7 @@ impl AppWindow {
     fn load_location_into(self: &Rc<Self>, tw: &Rc<TabWorkspace>, idx: usize, loc: &str) {
         *tw.panes[idx].loc.borrow_mut() = loc.to_string();
         let show_hidden = self.cfg.borrow().show_hidden;
-        let sort_key = self.cfg.borrow().sort_key_enum();
-        let sort_rev = self.cfg.borrow().sort_reverse;
+        let (sort_key, sort_rev) = self.sort_for(loc);
         tw.panes[idx].views.set_sort_settings(show_hidden, sort_key, sort_rev);
 
         let tab_title: String;
@@ -1845,6 +1856,7 @@ impl AppWindow {
                 self.win.set_title(Some(&format!("{tab_title} — {APP_NAME}")));
                 self.update_path_bars(loc);
                 self.update_status(loc);
+                self.update_sort_label();
             }
         }
     }
@@ -1873,10 +1885,7 @@ impl AppWindow {
         if query.chars().count() < 2 || !dir.is_dir() {
             return;
         }
-        let (key, reverse) = {
-            let c = self.cfg.borrow();
-            (c.sort_key_enum(), c.sort_reverse)
-        };
+        let (key, reverse) = self.sort_for(&loc);
         let aw = self.clone();
         let tw = tw.clone();
         glib::MainContext::default().spawn_local(async move {
