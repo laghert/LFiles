@@ -20,6 +20,7 @@ pub struct FileEntry {
     pub path: PathBuf,
     pub is_dir: bool,
     pub is_symlink: bool,
+    pub is_broken_symlink: bool,
     pub size: u64,
     pub mtime: i64,
     pub content_type: String,
@@ -49,6 +50,46 @@ pub fn format_date(secs: i64) -> String {
         return dt.format("%Y-%m-%d %H:%M").map(|s| s.to_string()).unwrap_or_default();
     }
     String::new()
+}
+
+pub const DATE_GROUPS: [&str; 5] = ["Dzisiaj", "Wczoraj", "Ostatnie 7 dni", "W tym miesiącu", "Starsze"];
+
+/// Numer grupy w `DATE_GROUPS`; `ages` to początki doby dziś, wczoraj i tydzień temu oraz początek miesiąca.
+pub fn date_group(mtime: i64, ages: [i64; 4]) -> usize {
+    ages.iter().position(|&start| mtime >= start).unwrap_or(4)
+}
+
+pub fn date_group_starts() -> [i64; 4] {
+    use gtk4::glib::DateTime;
+    let Ok(now) = DateTime::now_local() else { return [0; 4] };
+    let Ok(today) = DateTime::from_local(now.year(), now.month(), now.day_of_month(), 0, 0, 0.0) else {
+        return [0; 4];
+    };
+    let back = |days: i32| today.add_days(-days).map(|d| d.to_unix()).unwrap_or(0);
+    let week = back(6);
+    // Początek miesiąca nie może być później niż początek tygodnia, inaczej grupy by się przeplatały.
+    let month = back(now.day_of_month() - 1).min(week);
+    [today.to_unix(), back(1), week, month]
+}
+
+/// Krótka data do listy plików; pełną pokazują właściwości.
+pub fn short_date(secs: i64) -> String {
+    use gtk4::glib::DateTime;
+    let (true, Ok(dt), Ok(now)) = (secs > 0, DateTime::from_unix_local(secs), DateTime::now_local())
+    else {
+        return String::new();
+    };
+    let day = |d: &DateTime| d.ymd();
+    let fmt = if day(&dt) == day(&now) {
+        "dziś, %H:%M"
+    } else if now.add_days(-1).is_ok_and(|y| day(&dt) == day(&y)) {
+        "wczoraj, %H:%M"
+    } else if dt.year() == now.year() {
+        "%-d %b"
+    } else {
+        "%-d %b %Y"
+    };
+    dt.format(fmt).map(|s| s.to_string()).unwrap_or_default()
 }
 
 fn fast_mime_for_path(path: &Path) -> String {
@@ -107,10 +148,13 @@ pub fn entry_from_path(path: &Path) -> Option<FileEntry> {
         .unwrap_or_else(|| path.to_string_lossy().to_string());
     let lmeta = fs::symlink_metadata(path).ok()?;
     let is_symlink = lmeta.file_type().is_symlink();
-    let meta = if is_symlink {
-        fs::metadata(path).unwrap_or(lmeta)
+    let (meta, is_broken_symlink) = if is_symlink {
+        match fs::metadata(path) {
+            Ok(m) => (m, false),
+            Err(_) => (lmeta, true),
+        }
     } else {
-        lmeta
+        (lmeta, false)
     };
     let is_dir = meta.is_dir();
     let size = if is_dir { 0 } else { meta.size() };
@@ -133,6 +177,7 @@ pub fn entry_from_path(path: &Path) -> Option<FileEntry> {
         path: path.to_path_buf(),
         is_dir,
         is_symlink,
+        is_broken_symlink,
         size,
         mtime,
         content_type,
@@ -180,22 +225,72 @@ pub fn scan_dir(
     Ok(entries)
 }
 
-pub fn sort_entries(entries: &mut [FileEntry], sort_key: SortKey, reverse: bool) {
-    entries.sort_by(|a, b| {
-        // Folders always first (macOS Finder / Nautilus standard)
-        match (a.is_dir, b.is_dir) {
-            (true, false) => return std::cmp::Ordering::Less,
-            (false, true) => return std::cmp::Ordering::Greater,
-            _ => {}
+pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    let ab = a.as_bytes();
+    let bb = b.as_bytes();
+    let mut i = 0;
+    let mut j = 0;
+
+    while i < ab.len() && j < bb.len() {
+        let ac = ab[i];
+        let bc = bb[j];
+        if ac.is_ascii_digit() && bc.is_ascii_digit() {
+            let i0 = i;
+            let j0 = j;
+            while i < ab.len() && ab[i].is_ascii_digit() {
+                i += 1;
+            }
+            while j < bb.len() && bb[j].is_ascii_digit() {
+                j += 1;
+            }
+            let a_digits = &ab[i0..i];
+            let b_digits = &bb[j0..j];
+            let a_trim = a_digits
+                .iter()
+                .position(|&c| c != b'0')
+                .map_or(&b"0"[..], |p| &a_digits[p..]);
+            let b_trim = b_digits
+                .iter()
+                .position(|&c| c != b'0')
+                .map_or(&b"0"[..], |p| &b_digits[p..]);
+            let ord = a_trim.len().cmp(&b_trim.len()).then_with(|| a_trim.cmp(b_trim));
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+            let raw_ord = a_digits.len().cmp(&b_digits.len());
+            if raw_ord != std::cmp::Ordering::Equal {
+                return raw_ord;
+            }
+        } else {
+            let ord = ac.cmp(&bc);
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+            i += 1;
+            j += 1;
         }
-        let ord = match sort_key {
-            SortKey::Name => a.name_lower.cmp(&b.name_lower),
+    }
+    ab.len().cmp(&bb.len())
+}
+
+pub fn sort_entries(entries: &mut [FileEntry], key: SortKey, reverse: bool) {
+    entries.sort_by(|a, b| {
+        // Foldery na górze, poza sortowaniem po dacie: tam liczy się sama chronologia.
+        if key != SortKey::Date {
+            match (a.is_dir, b.is_dir) {
+                (true, false) => return std::cmp::Ordering::Less,
+                (false, true) => return std::cmp::Ordering::Greater,
+                _ => {}
+            }
+        }
+        let ord = match key {
+            SortKey::Name => natural_cmp(&a.name_lower, &b.name_lower),
             SortKey::Size => a.size.cmp(&b.size),
             SortKey::Type => a.content_type.cmp(&b.content_type),
             SortKey::Date => a.mtime.cmp(&b.mtime),
         };
         let ord = if ord == std::cmp::Ordering::Equal {
-            a.name_lower.cmp(&b.name_lower)
+            natural_cmp(&a.name_lower, &b.name_lower)
         } else {
             ord
         };
@@ -219,7 +314,15 @@ pub fn scan_gio_uri(
         .map_err(|e| e.to_string())?;
 
     let mut entries = Vec::new();
-    while let Ok(Some(info)) = enumerator.next_file(gio::Cancellable::NONE) {
+    loop {
+        let info = match enumerator.next_file(gio::Cancellable::NONE) {
+            Ok(Some(info)) => info,
+            Ok(None) => break,
+            Err(e) => {
+                eprintln!("LFiles: skip GIO entry in {uri}: {e}");
+                continue;
+            }
+        };
         let name = info.name().to_string_lossy().to_string();
         let hidden = info.is_hidden() || name.starts_with('.');
         if !show_hidden && hidden {
@@ -248,6 +351,7 @@ pub fn scan_gio_uri(
             path,
             is_dir,
             is_symlink: info.file_type() == gio::FileType::SymbolicLink,
+            is_broken_symlink: false,
             size,
             mtime,
             content_type,
@@ -256,4 +360,16 @@ pub fn scan_gio_uri(
     }
     sort_entries(&mut entries, sort_key, sort_reverse);
     Ok(entries)
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+
+    #[test]
+    fn date_groups_follow_age() {
+        let ages = [1000, 900, 400, 100];
+        let got: Vec<usize> = [1500, 1000, 950, 500, 200, 50].iter().map(|&t| date_group(t, ages)).collect();
+        assert_eq!(got, [0, 0, 1, 2, 3, 4]);
+    }
 }

@@ -22,18 +22,16 @@ pub struct CrystalTheme {
     pub tint_alpha: f64,
 }
 
+/// Te same wartości co `AccentPreset::hex` w CrystalDE (`crystal-core/src/config.rs`).
 pub fn accent_hex(name: &str) -> Option<&'static str> {
     match name {
-        "indigo" => Some("#6366f1"),
         "blue" => Some("#3584e4"),
+        "indigo" => Some("#5e5ce6"),
         "purple" => Some("#9141ac"),
-        "pink" => Some("#e66197"),
-        "red" => Some("#e01b24"),
-        "orange" => Some("#ff7800"),
-        "yellow" => Some("#e5a50a"),
-        "green" => Some("#33d17a"),
-        "teal" => Some("#2ec27e"),
-        "slate" => Some("#64748b"),
+        "emerald" => Some("#2ec27e"),
+        "amber" => Some("#e66100"),
+        "rose" => Some("#e01b24"),
+        "slate" => Some("#5e6c84"),
         _ => None,
     }
 }
@@ -408,6 +406,21 @@ mod tests {
     use super::*;
     use std::io::Read;
     use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn accents_match_the_desktop() {
+        for (name, hex) in [
+            ("blue", "#3584e4"),
+            ("indigo", "#5e5ce6"),
+            ("purple", "#9141ac"),
+            ("emerald", "#2ec27e"),
+            ("amber", "#e66100"),
+            ("rose", "#e01b24"),
+            ("slate", "#5e6c84"),
+        ] {
+            assert_eq!(accent_hex(name), Some(hex), "{name}");
+        }
+    }
 
     #[test]
     fn test_wallpaper_extensions() {

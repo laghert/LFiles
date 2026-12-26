@@ -67,12 +67,9 @@ if [ -d /usr/share/odysseus ]; then
     echo "passera devant lui ; pour revenir au paquet : ./install.sh --uninstall"
 fi
 
-missing=""
-python3 -c "import gi; gi.require_version('Gtk','4.0'); gi.require_version('Adw','1'); from gi.repository import Adw; assert Adw.MINOR_VERSION >= 5" 2>/dev/null \
-    || missing="$missing GTK4/libadwaita>=1.5 (python3-gi gir1.2-gtk-4.0 gir1.2-adw-1)"
-if [ -n "$missing" ]; then
-    echo "Dépendances manquantes :$missing"
-    echo "Debian/Ubuntu/Zorin : sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1"
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "Dépendances manquantes : cargo (Rust toolchain)"
+    echo "Debian/Ubuntu/Zorin : sudo apt install cargo rustc libgtk-4-dev libadwaita-1-dev"
     exit 1
 fi
 

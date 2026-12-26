@@ -1552,6 +1552,7 @@ pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {
         ("F3", "Podwójny panel"),
         ("Ctrl+Tab", "Przełącz aktywny panel"),
         ("F6 / Shift+F6", "Kopiuj / Przenieś do drugiego panelu"),
+        ("Ctrl+L", "Edytuj / kopiuj ścieżkę w pasku lokalizacji"),
         ("Ctrl+F / Ctrl+Shift+F", "Filtruj folder / Szukaj głęboko (ripgrep)"),
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Kopiuj / Wytnij / Wklej (także między oknami)"),
         ("Ctrl+Z / Ctrl+Shift+Z", "Cofnij / Ponów operację"),

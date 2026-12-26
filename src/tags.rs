@@ -110,3 +110,38 @@ pub fn paths_with_tag(tag_key: &str) -> Vec<PathBuf> {
         .filter(|p| p.exists())
         .collect()
 }
+
+pub fn on_rename(old: &Path, new: &Path) {
+    let Ok(mut map) = cache().write() else { return };
+    let old_key = old.to_string_lossy().to_string();
+    let old_prefix = format!("{}/", old_key.trim_end_matches('/'));
+    let new_base = new.to_string_lossy().to_string();
+    let mut updates: Vec<(String, String, Vec<String>)> = Vec::new();
+    for (k, v) in map.iter() {
+        if k == &old_key {
+            updates.push((k.clone(), new_base.clone(), v.clone()));
+        } else if let Some(rel) = k.strip_prefix(&old_prefix) {
+            updates.push((k.clone(), format!("{}/{rel}", new_base.trim_end_matches('/')), v.clone()));
+        }
+    }
+    if !updates.is_empty() {
+        for (old_k, _, _) in &updates {
+            map.remove(old_k);
+        }
+        for (_, new_k, v) in updates {
+            map.insert(new_k, v);
+        }
+        save_all(&map);
+    }
+}
+
+pub fn on_remove(path: &Path) {
+    let Ok(mut map) = cache().write() else { return };
+    let key = path.to_string_lossy().to_string();
+    let prefix = format!("{}/", key.trim_end_matches('/'));
+    let before = map.len();
+    map.retain(|k, _| k != &key && !k.starts_with(&prefix));
+    if map.len() != before {
+        save_all(&map);
+    }
+}

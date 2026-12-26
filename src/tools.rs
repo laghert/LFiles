@@ -55,6 +55,41 @@ pub fn run_jar(path: &Path) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+pub fn extract_selected_from_archive(
+    archive_path: &Path,
+    dest_dir: &Path,
+    items: &[String],
+) -> Result<(), String> {
+    let bin = sevenzip().ok_or_else(|| "Brak zainstalowanego 7z / 7zz".to_string())?;
+    let mut safe_items = Vec::with_capacity(items.len());
+    for it in items {
+        let p = Path::new(it);
+        if it.starts_with('/')
+            || p.is_absolute()
+            || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        {
+            return Err(format!("Odrzucono niebezpieczną ścieżkę w archiwum: {it}"));
+        }
+        safe_items.push(it.as_str());
+    }
+    fs::create_dir_all(dest_dir).map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(bin);
+    cmd.arg("x")
+        .arg("-y")
+        .arg(format!("-o{}", dest_dir.display()))
+        .arg(archive_path)
+        .arg("--");
+    for it in safe_items {
+        cmd.arg(it);
+    }
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 pub fn is_audio(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -461,6 +496,76 @@ pub fn convert_image(
     }
 }
 
+fn file_contains_query_ci(path: &Path, q_lower: &str) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if meta.len() > 8 * 1024 * 1024 {
+        return false;
+    }
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let reader = BufReader::new(file);
+    for line in reader.lines().map_while(Result::ok) {
+        if line.to_ascii_lowercase().contains(q_lower) {
+            return true;
+        }
+    }
+    false
+}
+
+fn walk_search_fallback(
+    root: &Path,
+    query: &str,
+    in_content: bool,
+    limit: usize,
+    on_batch: &impl Fn(Vec<PathBuf>),
+) {
+    let q_lower = query.to_ascii_lowercase();
+    let mut stack = vec![root.to_path_buf()];
+    let mut batch = Vec::with_capacity(24);
+    let mut total = 0usize;
+
+    while let Some(dir) = stack.pop() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let path = entry.path();
+            let Ok(ft) = entry.file_type() else { continue };
+            if ft.is_dir() && !ft.is_symlink() {
+                stack.push(path);
+                continue;
+            }
+            if !ft.is_file() {
+                continue;
+            }
+            let matched = if in_content {
+                file_contains_query_ci(&path, &q_lower)
+            } else {
+                path.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().contains(&q_lower))
+            };
+            if matched {
+                batch.push(path);
+                total += 1;
+                if batch.len() >= 20 {
+                    on_batch(std::mem::take(&mut batch));
+                }
+                if total >= limit {
+                    if !batch.is_empty() {
+                        on_batch(batch);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+    if !batch.is_empty() {
+        on_batch(batch);
+    }
+}
+
 pub fn deep_search(root: &Path, query: &str, in_content: bool) -> Vec<PathBuf> {
     if query.trim().is_empty() {
         return Vec::new();
@@ -468,7 +573,7 @@ pub fn deep_search(root: &Path, query: &str, in_content: bool) -> Vec<PathBuf> {
     if in_content {
         if let Some(rg) = crate::crystalde::which("rg") {
             if let Ok(out) = Command::new(rg)
-                .args(["--files-with-matches", "-i", "--max-count", "1"])
+                .args(["--files-with-matches", "-i", "--max-count", "1", "-F", "--"])
                 .arg(query)
                 .arg(root)
                 .output()
@@ -481,24 +586,30 @@ pub fn deep_search(root: &Path, query: &str, in_content: bool) -> Vec<PathBuf> {
             }
         }
     }
-    // Recursive filename search (using rg --files if available, or walk)
-    if let Some(rg) = crate::crystalde::which("rg") {
-        if let Ok(out) = Command::new(rg).arg("--files").arg(root).output() {
-            let q = query.to_ascii_lowercase();
-            return String::from_utf8_lossy(&out.stdout)
-                .lines()
-                .filter(|l| {
-                    Path::new(l)
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.to_ascii_lowercase().contains(&q))
-                })
-                .take(200)
-                .map(PathBuf::from)
-                .collect();
+    // Recursive filename search (using rg --files if available, or Rust fallback)
+    if !in_content {
+        if let Some(rg) = crate::crystalde::which("rg") {
+            if let Ok(out) = Command::new(rg).args(["--files", "--"]).arg(root).output() {
+                let q = query.to_ascii_lowercase();
+                return String::from_utf8_lossy(&out.stdout)
+                    .lines()
+                    .filter(|l| {
+                        Path::new(l)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.to_ascii_lowercase().contains(&q))
+                    })
+                    .take(200)
+                    .map(PathBuf::from)
+                    .collect();
+            }
         }
     }
-    Vec::new()
+    let collected = std::cell::RefCell::new(Vec::new());
+    walk_search_fallback(root, query, in_content, 200, &|batch| {
+        collected.borrow_mut().extend(batch);
+    });
+    collected.into_inner()
 }
 
 pub fn deep_search_streaming(
@@ -511,20 +622,17 @@ pub fn deep_search_streaming(
         return;
     }
     let Some(rg) = crate::crystalde::which("rg") else {
-        let res = deep_search(root, query, in_content);
-        if !res.is_empty() {
-            on_batch(res);
-        }
+        walk_search_fallback(root, query, in_content, 250, &on_batch);
         return;
     };
 
     let mut cmd = Command::new(rg);
     if in_content {
-        cmd.args(["--files-with-matches", "-i", "--max-count", "1"])
+        cmd.args(["--files-with-matches", "-i", "--max-count", "1", "-F", "--"])
             .arg(query)
             .arg(root);
     } else {
-        cmd.arg("--files").arg(root);
+        cmd.args(["--files", "--"]).arg(root);
     }
     let Ok(mut child) = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else {
         return;

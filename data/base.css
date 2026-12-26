@@ -1,28 +1,35 @@
 /* LFiles (CrystalDE) — mise en page. Aucune couleur fixe : tout vient du thème GTK actif
    (Adwaita, couleur d'accentuation du système, ou thème installé dans ~/.config/gtk-4.0). */
 
-/* Fenêtre CrystalDE : arrondi 18 px, style Libadwaita épuré sans bordure superflue (pixdecor) */
+/* Fenêtre LFiles (spójny język wizualny LMusic: #101217 / #181A20 / rgba(255,255,255,0.10)) */
 window.odysseus-window {
   border-radius: 18px;
   border: none;
   outline: none;
+  background-color: @window_bg_color;
+  color: @window_fg_color;
 }
 
-/* --- Barre latérale (macOS Finder Vibrancy) ---------------------- */
+/* --- Barre latérale ------------------------------------------------ */
 .sidebar-pane {
-  background: alpha(currentColor, 0.035);
-  border-right: 1px solid alpha(currentColor, 0.07);
+  background: @sidebar_bg_color;
 }
 .sidebar-pane headerbar { background: transparent; box-shadow: none; }
 .sidebar-heading {
-  margin: 12px 18px 2px 18px;
-  font-size: 0.74em; font-weight: 700; letter-spacing: 0.06em; opacity: 0.5;
+  margin: 14px 18px 4px 18px;
+  font-size: 0.72em; font-weight: 700; letter-spacing: 0.07em;
+  color: rgba(255, 255, 255, 0.42);
 }
-.sidebar-separator { margin: 6px 12px; opacity: 0.5; }
+.sidebar-separator { margin: 6px 12px; background-color: rgba(255, 255, 255, 0.08); }
 .navigation-sidebar { background: transparent; }
 .navigation-sidebar > row {
-  border-radius: 10px; margin: 1px 8px; min-height: 32px;
-  transition: background-color 150ms ease-out;
+  border-radius: 10px; margin: 2px 8px; min-height: 32px;
+}
+.navigation-sidebar > row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.navigation-sidebar > row:selected {
+  background: transparent;
 }
 /* nombre d'éléments de la corbeille, comme un compteur de courriels (couleur d'accent du thème) */
 .trash-count { background-color: @accent_bg_color; color: @accent_fg_color; border-radius: 999px;
@@ -31,22 +38,43 @@ window.odysseus-window {
 .navigation-sidebar > row.drop-row,
 .navigation-sidebar.drop-bookmark { box-shadow: inset 0 0 0 2px alpha(@accent_bg_color, 0.7); }
 
-/* --- Barre de chemin (comme Nautilus) ---------------------------- */
+/* --- Barre de chemin (spokojne pole jak w LMusic) ------------------ */
 .path-bar { min-height: 34px; }
 .path-crumbs-frame {
-  border-radius: 10px;
-  background: alpha(currentColor, 0.08);
-  padding: 0 4px;
+  border-radius: 12px;
+  padding: 0 6px;
 }
-.path-bar.compact .path-crumbs-frame { border-radius: 8px; margin: 4px 6px; }
-.path-crumbs { min-height: 34px; }
+.path-crumbs-frame:hover { background: alpha(currentColor, 0.05); }
+.path-bar.compact .path-crumbs-frame { border-radius: 10px; margin: 4px 6px; }
+.path-crumbs { min-height: 32px; }
 .path-bar.compact .path-crumbs { min-height: 28px; }
-.path-button { padding: 2px 8px; min-height: 26px; border-radius: 8px; }
-.path-button.current { font-weight: 700; }
-.path-sep { margin: 0 1px; opacity: 0.45; }
+.path-button { padding: 2px 9px; min-height: 24px; border-radius: 7px; }
+.path-button:hover { background: rgba(255, 255, 255, 0.10); }
+.path-button.current { font-weight: 700; font-size: 1.15em; }
+.path-sep { margin: 0 1px; opacity: 0.36; }
 .path-entry { border-radius: 10px; }
+.path-copy-btn { padding: 2px 6px; min-height: 22px; min-width: 22px; border-radius: 7px; opacity: 0.65; }
+.path-copy-btn:hover { opacity: 1.0; background: rgba(255, 255, 255, 0.10); }
 /* Taper pour aller au fichier : ce qui a été tapé, en bas au centre */
-.type-ahead { margin-bottom: 18px; padding: 6px 14px; border-radius: 999px; }
+.type-ahead {
+  margin-bottom: 18px;
+  padding: 7px 16px;
+  border-radius: 12px;
+  background: #181a20;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.batch-pill { margin-bottom: 16px; }
+.transfer-progress-pill {
+  margin-bottom: 0;
+  padding: 6px 14px;
+  min-width: 340px;
+}
+.broken-symlink {
+  opacity: 0.6;
+  text-decoration: line-through;
+  color: @error_color;
+}
 /* Suggestions sous le champ de chemin, aérées comme celles de Nautilus */
 .path-suggestions { background: transparent; }
 .path-suggestions > row { padding: 7px 10px; border-radius: 10px; }
@@ -76,19 +104,19 @@ gridview.file-grid,
 columnview.file-view { margin: 0 12px; }
 .file-view > listview > row {
   border-radius: 10px;
+  margin: 1px 0;
   transition: background-color 110ms ease-out, box-shadow 110ms ease-out;
 }
-.file-view > listview > row:nth-child(even) { background-color: alpha(currentColor, 0.025); }
-.file-view > listview > row:hover { background-color: alpha(currentColor, 0.07); }
+.file-view > listview > row:hover { background-color: alpha(currentColor, 0.075); }
 .file-view > listview > row:active { background-color: alpha(@accent_bg_color, 0.16); }
 .file-view > listview > row:selected {
-  background-color: alpha(@accent_bg_color, 0.28);
-  box-shadow: inset 0 0 0 1.5px alpha(@accent_bg_color, 0.72);
+  background-color: alpha(@accent_bg_color, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px alpha(@accent_bg_color, 0.58);
 }
 .file-view > listview > row:selected:hover {
-  background-color: alpha(@accent_bg_color, 0.34);
+  background-color: alpha(@accent_bg_color, 0.30);
 }
-.file-view > listview > row > cell { padding: 6px; }
+.file-view > listview > row > cell { padding: 8px 8px; }
 .file-view > listview > row > cell:first-child { padding-left: 12px; }
 .file-view > listview > row > cell:last-child { padding-right: 12px; }
 .file-view > header > button:first-child { padding-left: 12px; }
@@ -184,7 +212,7 @@ listview.miller-list > row:selected {
 
 /* Double panneau : panneau actif repérable */
 .file-pane { border-top: 2px solid transparent; }
-.file-pane.active-pane { border-top: 2px solid alpha(@accent_bg_color, 0.85); }
+.dual .file-pane.active-pane { border-top: 2px solid alpha(@accent_bg_color, 0.85); }
 .dual-bar button { min-width: 34px; }
 .destructive-trash:hover { background: alpha(@error_color, 0.15); }
 
@@ -424,3 +452,23 @@ popover modelbutton {
   font-size: 0.8em;
   opacity: 0.8;
 }
+
+/* --- Układ na Calcite ----------------------------------------------- */
+.navigation-sidebar > row { min-height: 36px; border-radius: 12px; }
+.navigation-sidebar > row button { opacity: 0; }
+.navigation-sidebar > row:hover button,
+.navigation-sidebar > row button:focus-visible { opacity: 0.8; }
+.finder-bottom-bar { border-top: none; background: transparent; }
+.batch-pill .trash-action { color: @error_bg_color; }
+.path-copy-btn { opacity: 0; }
+.path-crumbs-frame:hover .path-copy-btn, .path-copy-btn:focus-visible { opacity: 0.8; }
+
+/* --- Szukanie w pasku ścieżki, filtry i nagłówki dat ----------------- */
+.path-crumbs-frame { background: alpha(currentColor, 0.06); }
+.path-crumbs-frame:hover { background: alpha(currentColor, 0.09); }
+entry.path-search { background: transparent; box-shadow: none; border: none; outline: none; min-height: 30px; }
+entry.path-search:focus-within { background: alpha(currentColor, 0.07); border-radius: 9px; }
+.filter-row { padding: 2px 16px 8px 16px; }
+.sort-button > button { font-weight: 600; font-size: 0.9em; }
+.date-heading { padding: 12px 12px 4px 12px; font-size: 0.86em; font-weight: 700; color: @accent_color; }
+.file-view > listview > row > cell .name-cell label { font-weight: 600; }

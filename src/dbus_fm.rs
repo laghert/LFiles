@@ -1,5 +1,4 @@
 use gtk4::gio;
-use gtk4::prelude::*;
 use std::rc::Rc;
 
 const FM1_XML: &str = r#"<node>
@@ -19,10 +18,16 @@ const FM1_XML: &str = r#"<node>
   </interface>
 </node>"#;
 
-pub fn register_file_manager1(on_open_uri: impl Fn(String) + 'static) -> Option<gio::OwnerId> {
+pub enum Fm1Request {
+    ShowFolders(Vec<String>),
+    ShowItems(Vec<String>),
+    ShowItemProperties(Vec<String>),
+}
+
+pub fn register_file_manager1(on_request: impl Fn(Fm1Request) + 'static) -> Option<gio::OwnerId> {
     let node = gio::DBusNodeInfo::for_xml(FM1_XML).ok()?;
     let iface = node.lookup_interface("org.freedesktop.FileManager1")?;
-    let cb = Rc::new(on_open_uri);
+    let cb = Rc::new(on_request);
 
     let owner = gio::bus_own_name(
         gio::BusType::Session,
@@ -37,16 +42,13 @@ pub fn register_file_manager1(on_open_uri: impl Fn(String) + 'static) -> Option<
                         .child_value(0)
                         .get::<Vec<String>>()
                         .unwrap_or_default();
-                    if let Some(first) = uris.first() {
-                        let target = if method == "ShowFolders" {
-                            first.clone()
-                        } else {
-                            let f = gio::File::for_uri(first);
-                            f.parent()
-                                .map(|p| p.uri().to_string())
-                                .unwrap_or_else(|| first.clone())
-                        };
-                        cb_c(target);
+                    if !uris.is_empty() {
+                        match method {
+                            "ShowFolders" => cb_c(Fm1Request::ShowFolders(uris)),
+                            "ShowItems" => cb_c(Fm1Request::ShowItems(uris)),
+                            "ShowItemProperties" => cb_c(Fm1Request::ShowItemProperties(uris)),
+                            _ => {}
+                        }
                     }
                     invocation.return_value(None);
                 })

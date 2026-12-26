@@ -18,6 +18,7 @@ pub struct SidebarItem {
 }
 
 pub struct Sidebar {
+    indicator: IndicatorBox,
     pub root: gtk4::ScrolledWindow,
     items: Rc<RefCell<Vec<SidebarItem>>>,
     list_places: gtk4::ListBox,
@@ -28,6 +29,8 @@ pub struct Sidebar {
     on_drop_cb: Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>,
     on_drive_props_cb: Rc<dyn Fn(String, PathBuf)>,
 }
+
+use calcite::indicator::IndicatorBox;
 
 fn make_section_label(title: &str) -> gtk4::Label {
     gtk4::Label::builder()
@@ -122,8 +125,20 @@ impl Sidebar {
         vbox.append(&make_section_label("Tagi"));
         vbox.append(&list_tags);
 
+        let indicator = IndicatorBox::new();
+        indicator.append(&vbox);
+        indicator.set_radius(12.0);
+        for lb in [&list_places, &list_bookmarks, &list_devices, &list_tags] {
+            let ind = indicator.downgrade();
+            lb.connect_row_selected(move |_, row| {
+                if let (Some(ind), Some(row)) = (ind.upgrade(), row) {
+                    ind.select(Some(row.upcast_ref()));
+                }
+            });
+        }
+
         let root = gtk4::ScrolledWindow::builder()
-            .child(&vbox)
+            .child(&indicator)
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .vexpand(true)
             .build();
@@ -137,6 +152,7 @@ impl Sidebar {
 
         let sb = Rc::new(Self {
             root,
+            indicator,
             items,
             list_places,
             list_bookmarks,
@@ -624,6 +640,7 @@ impl Sidebar {
     }
 
     pub fn select_target(&self, target: &str) {
+        self.indicator.select(None);
         for lb in [&self.list_places, &self.list_bookmarks, &self.list_devices, &self.list_tags] {
             lb.unselect_all();
         }
