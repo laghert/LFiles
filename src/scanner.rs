@@ -3,7 +3,8 @@ use gtk4::prelude::*;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
@@ -40,6 +41,70 @@ pub fn human_size(bytes: u64) -> String {
     } else {
         format!("{val:.1} {}", UNITS[idx])
     }
+}
+
+pub fn format_items_pl(count: usize) -> String {
+    let rem100 = count % 100;
+    let rem10 = count % 10;
+    let word = if count == 1 {
+        "element"
+    } else if (2..=4).contains(&rem10) && !(12..=14).contains(&rem100) {
+        "elementy"
+    } else {
+        "elementów"
+    };
+    format!("{count} {word}")
+}
+
+/// Liczy elementy i łączny rozmiar plików w katalogu (bez podążania za symlinkami
+/// i z pominięciem wirtualnych systemów plików). Zwraca `None` po anulowaniu.
+pub fn dir_size(path: &Path, cancel: &AtomicBool) -> Option<(usize, u64)> {
+    dir_size_progress(path, cancel, |_, _| {})
+}
+
+/// Wersja `dir_size` raportująca postęp na żywo co ~120 ms.
+pub fn dir_size_progress<F>(path: &Path, cancel: &AtomicBool, mut on_progress: F) -> Option<(usize, u64)>
+where
+    F: FnMut(usize, u64),
+{
+    const VIRTUAL_ROOTS: [&str; 3] = ["/proc", "/sys", "/dev"];
+    let mut count = 0usize;
+    let mut total = 0u64;
+    let mut seen = 0usize;
+    let mut last_report = Instant::now();
+    let mut stack = vec![path.to_path_buf()];
+
+    while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        if VIRTUAL_ROOTS.iter().any(|v| dir == Path::new(v)) {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for item in rd.flatten() {
+            seen += 1;
+            if seen & 255 == 0 {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                if last_report.elapsed() >= Duration::from_millis(120) {
+                    on_progress(count, total);
+                    last_report = Instant::now();
+                }
+            }
+            count += 1;
+            let p = item.path();
+            if let Ok(m) = fs::symlink_metadata(&p) {
+                if m.is_dir() {
+                    stack.push(p);
+                } else {
+                    total = total.saturating_add(m.len());
+                }
+            }
+        }
+    }
+    Some((count, total))
 }
 
 pub fn format_date(secs: i64) -> String {

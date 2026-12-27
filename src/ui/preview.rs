@@ -1,4 +1,4 @@
-use crate::scanner::{FileEntry, format_date, human_size};
+use crate::scanner::{FileEntry, dir_size_progress, format_date, format_items_pl, human_size};
 use crate::thumbs;
 use crate::tools;
 use crate::ui::quicklook::icon_for_entry;
@@ -9,6 +9,9 @@ use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::fs;
 use std::io::Read;
+use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use std::rc::Rc;
 
 pub struct PreviewPane {
@@ -21,6 +24,7 @@ pub struct PreviewPane {
     text_view: gtk4::TextView,
     text_scroll: gtk4::ScrolledWindow,
     current: Rc<RefCell<Option<FileEntry>>>,
+    size_cancel: Rc<RefCell<Arc<AtomicBool>>>,
 }
 
 impl PreviewPane {
@@ -131,6 +135,7 @@ impl PreviewPane {
             text_view,
             text_scroll,
             current,
+            size_cancel: Rc::new(RefCell::new(Arc::new(AtomicBool::new(false)))),
         })
     }
 
@@ -156,7 +161,9 @@ impl PreviewPane {
         });
 
         let mut meta = Vec::new();
-        if !e.is_dir {
+        if e.is_dir {
+            meta.push("Rozmiar: Obliczanie…".to_string());
+        } else {
             meta.push(format!("Rozmiar: {}", human_size(e.size)));
         }
         if e.mtime > 0 {
@@ -164,6 +171,65 @@ impl PreviewPane {
         }
         meta.push(format!("Ścieżka: {}", e.path.display()));
         self.meta_lbl.set_text(&meta.join("\n"));
+
+        self.size_cancel.borrow().store(true, Ordering::Relaxed);
+        if e.is_dir && !e.is_broken_symlink {
+            let cancel = Arc::new(AtomicBool::new(false));
+            *self.size_cancel.borrow_mut() = cancel.clone();
+            let dir_path = e.path.clone();
+            let expected = e.path.clone();
+            let mtime = e.mtime;
+            let meta_lbl = self.meta_lbl.clone();
+            let cur_rc = self.current.clone();
+            let (tx, rx) = mpsc::channel::<(usize, u64, bool)>();
+            let c_bg = cancel.clone();
+            std::thread::spawn(move || {
+                let tx_p = tx.clone();
+                let res = dir_size_progress(&dir_path, &c_bg, |cnt, bytes| {
+                    let _ = tx_p.send((cnt, bytes, false));
+                });
+                if let Some((cnt, bytes)) = res {
+                    let _ = tx.send((cnt, bytes, true));
+                }
+            });
+            glib::timeout_add_local(Duration::from_millis(120), move || {
+                if cancel.load(Ordering::Relaxed) {
+                    return glib::ControlFlow::Break;
+                }
+                let mut latest = None;
+                let mut disconnected = false;
+                loop {
+                    match rx.try_recv() {
+                        Ok(msg) => latest = Some(msg),
+                        Err(mpsc::TryRecvError::Empty) => break,
+                        Err(mpsc::TryRecvError::Disconnected) => {
+                            disconnected = true;
+                            break;
+                        }
+                    }
+                }
+                if let Some((cnt, bytes, done)) = latest {
+                    if cur_rc.borrow().as_ref().is_some_and(|x| x.path == expected) {
+                        let suffix = if done { "" } else { "…" };
+                        let mut updated = vec![format!(
+                            "Rozmiar: {} ({}){suffix}",
+                            human_size(bytes),
+                            format_items_pl(cnt)
+                        )];
+                        if mtime > 0 {
+                            updated.push(format!("Zmodyfikowano: {}", format_date(mtime)));
+                        }
+                        updated.push(format!("Ścieżka: {}", expected.display()));
+                        meta_lbl.set_text(&updated.join("\n"));
+                    }
+                }
+                if disconnected {
+                    glib::ControlFlow::Break
+                } else {
+                    glib::ControlFlow::Continue
+                }
+            });
+        }
 
         self.picture.set_visible(false);
         self.text_scroll.set_visible(false);

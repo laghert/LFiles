@@ -1,4 +1,4 @@
-use crate::scanner::{FileEntry, format_date, short_date, human_size, scan_dir, SortKey, DATE_GROUPS, date_group, date_group_starts};
+use crate::scanner::{FileEntry, format_date, format_items_pl, short_date, human_size, dir_size_progress, scan_dir, SortKey, DATE_GROUPS, date_group, date_group_starts};
 use crate::tags;
 use crate::thumbs;
 use crate::ui::quicklook::icon_for_entry;
@@ -8,10 +8,12 @@ use gtk4::glib;
 use gtk4::pango;
 use gtk4::prelude::*;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::Duration;
 
 static ZOOM_PCT: AtomicI32 = AtomicI32::new(100);
 
@@ -91,6 +93,12 @@ pub struct FileViews {
     sort_syncing: Rc<Cell<bool>>,
     /// Gdzie byliśmy w odwiedzonych folderach: przewinięcie i zaznaczenie.
     memory: RefCell<HashMap<PathBuf, (f64, Vec<PathBuf>)>>,
+    /// Pamięć podręczna rozmiarów katalogów: ścieżka → (liczba elementów, bajty, czy zakończono).
+    dir_sizes: Rc<RefCell<HashMap<PathBuf, (usize, u64, bool)>>>,
+    /// Widoczne/zrecyklingowane etykiety kolumny „Rozmiar”.
+    size_labels: Rc<RefCell<Vec<glib::WeakRef<gtk4::Label>>>>,
+    /// Flaga anulowania trwającego skanowania rozmiarów folderów.
+    size_cancel: Rc<RefCell<Arc<AtomicBool>>>,
 }
 
 /// Nazwy plików łamią się bez dopisywanych myślników.
@@ -469,6 +477,9 @@ impl FileViews {
             sections,
             sort_syncing: Rc::new(Cell::new(false)),
             memory: RefCell::default(),
+            dir_sizes: Rc::new(RefCell::new(HashMap::new())),
+            size_labels: Rc::new(RefCell::new(Vec::new())),
+            size_cancel: Rc::new(RefCell::new(Arc::new(AtomicBool::new(false)))),
         });
 
         views.setup_list_columns();
@@ -635,6 +646,8 @@ impl FileViews {
             let store_c = self.store.clone();
             let cb = self.callbacks.clone();
             let st_ref = self.stack.clone();
+            let size_labels_setup = self.size_labels.clone();
+            let dir_sizes_bind = self.dir_sizes.clone();
 
             f.connect_setup(move |_, item| {
                 let li = item.downcast_ref::<gtk4::ListItem>().unwrap();
@@ -649,6 +662,9 @@ impl FileViews {
 
                 let entry_rc: Rc<RefCell<Option<FileEntry>>> = Rc::new(RefCell::new(None));
                 unsafe { lbl.set_data("entry_rc", entry_rc.clone()) };
+                if kind == "size" {
+                    size_labels_setup.borrow_mut().push(lbl.downgrade());
+                }
                 attach_cell_context(&lbl, &sel_c, &store_c, &entry_rc, &cb.on_context_menu, &st_ref);
             });
 
@@ -657,27 +673,38 @@ impl FileViews {
                 let Some(obj) = li.item().and_then(|o| o.downcast::<glib::BoxedAnyObject>().ok()) else { return };
                 let entry = obj.borrow::<FileEntry>().clone();
                 let Some(lbl) = li.child().and_then(|w| w.downcast::<gtk4::Label>().ok()) else { return };
-                let txt = match kind {
+                let (txt, tooltip) = match kind {
                     "size" => {
                         if entry.is_dir {
-                            "—".to_string()
+                            if let Some(&(cnt, bytes, done)) = dir_sizes_bind.borrow().get(&entry.path) {
+                                let sz = human_size(bytes);
+                                if done {
+                                    (sz.clone(), Some(format!("{sz} ({})", format_items_pl(cnt))))
+                                } else {
+                                    (format!("{sz}…"), Some(format!("Obliczanie: {sz} ({})…", format_items_pl(cnt))))
+                                }
+                            } else {
+                                ("…".to_string(), Some("Obliczanie rozmiaru folderu…".to_string()))
+                            }
                         } else {
-                            human_size(entry.size)
+                            (human_size(entry.size), None)
                         }
                     }
-                    "type" => {
+                    "type" => (
                         if entry.is_broken_symlink {
                             "Uszkodzony symlink".to_string()
                         } else if entry.is_dir {
                             "Folder".to_string()
                         } else {
                             gio::content_type_get_description(&entry.content_type).to_string()
-                        }
-                    }
-                    "date" => short_date(entry.mtime),
-                    _ => String::new(),
+                        },
+                        None,
+                    ),
+                    "date" => (short_date(entry.mtime), None),
+                    _ => (String::new(), None),
                 };
                 lbl.set_text(&txt);
+                lbl.set_tooltip_text(tooltip.as_deref());
                 unsafe {
                     if let Some(rc) = lbl.data::<Rc<RefCell<Option<FileEntry>>>>("entry_rc") {
                         *rc.as_ref().borrow_mut() = Some(entry);
@@ -973,6 +1000,133 @@ impl FileViews {
         if moved {
             calcite::motion::fade_in(&self.stack);
         }
+        self.start_dir_size_scan(&entries, !moved);
+    }
+
+    fn start_dir_size_scan(self: &Rc<Self>, entries: &[FileEntry], force_refresh: bool) {
+        self.size_cancel.borrow().store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        *self.size_cancel.borrow_mut() = cancel.clone();
+
+        let dirs: Vec<PathBuf> = entries
+            .iter()
+            .filter(|e| e.is_dir && !e.is_broken_symlink)
+            .map(|e| e.path.clone())
+            .collect();
+        if dirs.is_empty() {
+            return;
+        }
+
+        if force_refresh {
+            let mut cache = self.dir_sizes.borrow_mut();
+            for d in &dirs {
+                cache.remove(d);
+            }
+        }
+
+        let to_scan: Vec<PathBuf> = {
+            let cache = self.dir_sizes.borrow();
+            dirs.into_iter()
+                .filter(|d| !cache.get(d).is_some_and(|x| x.2))
+                .collect()
+        };
+        if to_scan.is_empty() {
+            return;
+        }
+
+        let (tx, rx) = mpsc::channel::<(PathBuf, usize, u64, bool)>();
+        let queue = Arc::new(Mutex::new(VecDeque::from(to_scan)));
+        let workers = queue.lock().map(|q| q.len()).unwrap_or(1).clamp(1, 4);
+        for _ in 0..workers {
+            let q = queue.clone();
+            let tx_w = tx.clone();
+            let c_bg = cancel.clone();
+            std::thread::spawn(move || {
+                while !c_bg.load(Ordering::Relaxed) {
+                    let Some(dir_path) = q.lock().ok().and_then(|mut g| g.pop_front()) else {
+                        break;
+                    };
+                    let tx_p = tx_w.clone();
+                    let p_msg = dir_path.clone();
+                    let result = dir_size_progress(&dir_path, &c_bg, |cnt, bytes| {
+                        let _ = tx_p.send((p_msg.clone(), cnt, bytes, false));
+                    });
+                    if let Some((cnt, bytes)) = result {
+                        let _ = tx_w.send((dir_path, cnt, bytes, true));
+                    }
+                }
+            });
+        }
+        drop(tx);
+
+        let dir_sizes = self.dir_sizes.clone();
+        let size_labels = self.size_labels.clone();
+        let weak_self = Rc::downgrade(self);
+        glib::timeout_add_local(Duration::from_millis(80), move || {
+            if cancel.load(Ordering::Relaxed) {
+                return glib::ControlFlow::Break;
+            }
+            let mut updates: HashMap<PathBuf, (usize, u64, bool)> = HashMap::new();
+            let mut disconnected = false;
+            loop {
+                match rx.try_recv() {
+                    Ok((p, cnt, bytes, done)) => {
+                        updates.insert(p, (cnt, bytes, done));
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+
+            if !updates.is_empty() {
+                let mut cache = dir_sizes.borrow_mut();
+                for (p, val) in &updates {
+                    cache.insert(p.clone(), *val);
+                }
+                drop(cache);
+
+                let mut labels = size_labels.borrow_mut();
+                labels.retain(|w| w.upgrade().is_some());
+                for w in labels.iter() {
+                    let Some(lbl) = w.upgrade() else { continue };
+                    let path_opt = unsafe {
+                        lbl.data::<Rc<RefCell<Option<FileEntry>>>>("entry_rc")
+                            .and_then(|rc| rc.as_ref().borrow().as_ref().map(|e| e.path.clone()))
+                    };
+                    if let Some(p) = path_opt {
+                        if let Some(&(cnt, bytes, done)) = updates.get(&p) {
+                            let sz = human_size(bytes);
+                            if done {
+                                lbl.set_text(&sz);
+                                lbl.set_tooltip_text(Some(&format!("{sz} ({})", format_items_pl(cnt))));
+                            } else {
+                                lbl.set_text(&format!("{sz}…"));
+                                lbl.set_tooltip_text(Some(&format!(
+                                    "Obliczanie: {sz} ({})…",
+                                    format_items_pl(cnt)
+                                )));
+                            }
+                        }
+                    }
+                }
+                drop(labels);
+
+                if let Some(views) = weak_self.upgrade() {
+                    if *views.mode.borrow() == ViewMode::Gallery {
+                        views.sync_gallery_selection();
+                    }
+                }
+            }
+
+            if disconnected {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
+        });
     }
 
     pub fn set_mode(self: &Rc<Self>, mode: ViewMode) {
@@ -1149,7 +1303,12 @@ impl FileViews {
 
         self.gallery_name.set_text(&e.name);
         let mut parts = Vec::new();
-        if !e.is_dir {
+        if e.is_dir {
+            if let Some(&(cnt, bytes, done)) = self.dir_sizes.borrow().get(&e.path) {
+                let suffix = if done { "" } else { "…" };
+                parts.push(format!("{} ({}){suffix}", human_size(bytes), format_items_pl(cnt)));
+            }
+        } else {
             parts.push(human_size(e.size));
         }
         if e.mtime > 0 {

@@ -745,34 +745,56 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
         let contents_row = add_row("Zawartość", "Obliczanie…");
         let dir_path = entry.path.clone();
         let row_c = contents_row.clone();
-        glib::MainContext::default().spawn_local(async move {
-            let Ok((count, bytes)) = gio::spawn_blocking(move || {
-                let mut cnt = 0usize;
-                let mut total = 0u64;
-                let mut stack = vec![dir_path];
-                while let Some(d) = stack.pop() {
-                    if let Ok(rd) = fs::read_dir(&d) {
-                        for item in rd.flatten() {
-                            cnt += 1;
-                            if let Ok(m) = fs::symlink_metadata(item.path()) {
-                                if m.is_dir() {
-                                    stack.push(item.path());
-                                } else {
-                                    total = total.saturating_add(m.len());
-                                }
-                            }
-                        }
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel_close = cancel.clone();
+        win.connect_closed(move |_| {
+            cancel_close.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, u64, bool)>();
+        let c_bg = cancel.clone();
+        std::thread::spawn(move || {
+            let tx_p = tx.clone();
+            let res = crate::scanner::dir_size_progress(&dir_path, &c_bg, |cnt, bytes| {
+                let _ = tx_p.send((cnt, bytes, false));
+            });
+            if let Some((cnt, bytes)) = res {
+                let _ = tx.send((cnt, bytes, true));
+            }
+        });
+        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return glib::ControlFlow::Break;
+            }
+            let mut latest = None;
+            let mut disconnected = false;
+            loop {
+                match rx.try_recv() {
+                    Ok(msg) => latest = Some(msg),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
                     }
                 }
-                (cnt, total)
-            })
-            .await
-            else {
-                return;
-            };
-            row_c.set_subtitle(&format!("{count} elementów, łącznie {}", human_size(bytes)));
-            stat_cnt.set_text(&count.to_string());
-            stat_size.set_text(&human_size(bytes));
+            }
+            if let Some((count, bytes, done)) = latest {
+                let items = crate::scanner::format_items_pl(count);
+                let sz = human_size(bytes);
+                if done {
+                    row_c.set_subtitle(&format!("{items}, łącznie {sz}"));
+                    stat_cnt.set_text(&count.to_string());
+                    stat_size.set_text(&sz);
+                } else {
+                    row_c.set_subtitle(&format!("Obliczanie: {items}, {sz}…"));
+                    stat_cnt.set_text(&format!("{count}…"));
+                    stat_size.set_text(&format!("{sz}…"));
+                }
+            }
+            if disconnected {
+                glib::ControlFlow::Break
+            } else {
+                glib::ControlFlow::Continue
+            }
         });
     } else {
         add_stat(&stats_flow, "Rozmiar", &human_size(entry.size));
@@ -1022,35 +1044,77 @@ pub fn show_multi_properties_dialog(parent: &adw::ApplicationWindow, entries: Ve
     let size_row = add_row("Łączny rozmiar", "Obliczanie…");
     let paths: Vec<PathBuf> = entries.iter().map(|e| e.path.clone()).collect();
     let sr = size_row.clone();
-    glib::MainContext::default().spawn_local(async move {
-        let Ok((total_items, total_bytes)) = gio::spawn_blocking(move || {
-            let mut cnt = 0usize;
-            let mut total = 0u64;
-            let mut stack = paths;
-            while let Some(p) = stack.pop() {
-                if let Ok(m) = fs::symlink_metadata(&p) {
-                    if m.is_dir() {
-                        if let Ok(rd) = fs::read_dir(&p) {
-                            for item in rd.flatten() {
-                                stack.push(item.path());
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cancel_close = cancel.clone();
+    win.connect_closed(move |_| {
+        cancel_close.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let (tx, rx) = std::sync::mpsc::channel::<(usize, u64, bool)>();
+    let c_bg = cancel.clone();
+    std::thread::spawn(move || {
+        let mut cnt = 0usize;
+        let mut total = 0u64;
+        let mut seen = 0usize;
+        let mut last_report = std::time::Instant::now();
+        let mut stack = paths;
+        while let Some(p) = stack.pop() {
+            if c_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            if let Ok(m) = fs::symlink_metadata(&p) {
+                if m.is_dir() {
+                    if let Ok(rd) = fs::read_dir(&p) {
+                        for item in rd.flatten() {
+                            seen += 1;
+                            if seen & 255 == 0 {
+                                if c_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                                    return;
+                                }
+                                if last_report.elapsed() >= std::time::Duration::from_millis(120) {
+                                    let _ = tx.send((cnt, total, false));
+                                    last_report = std::time::Instant::now();
+                                }
                             }
+                            stack.push(item.path());
                         }
-                    } else {
-                        cnt += 1;
-                        total = total.saturating_add(m.len());
                     }
+                } else {
+                    cnt += 1;
+                    total = total.saturating_add(m.len());
                 }
             }
-            (cnt, total)
-        })
-        .await
-        else {
-            return;
-        };
-        sr.set_subtitle(&format!(
-            "{} ({total_bytes} B, {total_items} plików)",
-            human_size(total_bytes)
-        ));
+        }
+        let _ = tx.send((cnt, total, true));
+    });
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return glib::ControlFlow::Break;
+        }
+        let mut latest = None;
+        let mut disconnected = false;
+        loop {
+            match rx.try_recv() {
+                Ok(msg) => latest = Some(msg),
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
+            }
+        }
+        if let Some((total_items, total_bytes, done)) = latest {
+            let sz = human_size(total_bytes);
+            if done {
+                sr.set_subtitle(&format!("{sz} ({total_bytes} B, {total_items} plików)"));
+            } else {
+                sr.set_subtitle(&format!("Obliczanie: {sz} ({total_items} plików)…"));
+            }
+        }
+        if disconnected {
+            glib::ControlFlow::Break
+        } else {
+            glib::ControlFlow::Continue
+        }
     });
 
     tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build()));
