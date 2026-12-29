@@ -1,6 +1,6 @@
 # LFiles — Architecture & Modules
 
-**LFiles** (`dev.crystalde.LFiles`) is a native Rust rewrite of Odysseus built on `gtk4-rs` and `libadwaita-rs` for **CrystalDE** and modern Wayland desktops.
+**LFiles** (`dev.crystalde.LFiles`) is a native Rust rewrite of Odysseus built on `gtk4-rs` and the CrystalDE `calcite` UI crate for **CrystalDE** and modern Wayland desktops.
 
 ---
 
@@ -23,7 +23,7 @@
 | `src/ui/preview.rs` | Right-hand Preview Pane (`F4`) for images, PDFs, text snippets, and metadata |
 | `src/ui/quicklook.rs` | Instant `Space` Quick Look popup & icon resolution |
 | `src/ui/sidebar.rs` | Places, bookmarks, and mounted drives with live `GtkLevelBar` usage indicators |
-| `src/ui/dialogs.rs` | Libadwaita modals: Archive Explorer (`F7`), Batch Rename (`F2`), Video Converter, rich Properties with animated Cairo drive chart |
+| `src/ui/dialogs.rs` | Calcite modals: Archive Explorer (`F7`), Batch Rename (`F2`), Video Converter, rich Properties with drive usage bar |
 
 ---
 

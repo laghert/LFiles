@@ -310,27 +310,8 @@ fn render_tag_dots(tag_box: &gtk4::Box, path: &Path) {
     }
     let file_tags = tags::get_tags(path);
     for k in &file_tags {
-        if let Some((_, hex)) = tags::tag_info(k) {
-            let dot = gtk4::DrawingArea::builder()
-                .width_request(9)
-                .height_request(9)
-                .valign(gtk4::Align::Center)
-                .build();
-            let r = u8::from_str_radix(&hex[1..3], 16).unwrap_or(128) as f64 / 255.0;
-            let g = u8::from_str_radix(&hex[3..5], 16).unwrap_or(128) as f64 / 255.0;
-            let b = u8::from_str_radix(&hex[5..7], 16).unwrap_or(128) as f64 / 255.0;
-            dot.set_draw_func(move |_, cr, w, h| {
-                cr.set_source_rgb(r, g, b);
-                cr.arc(
-                    w as f64 / 2.0,
-                    h as f64 / 2.0,
-                    (w.min(h) as f64 / 2.0) - 0.5,
-                    0.0,
-                    std::f64::consts::TAU,
-                );
-                let _ = cr.fill();
-            });
-            tag_box.append(&dot);
+        if tags::tag_info(k).is_some() {
+            tag_box.append(&calcite::ui::dot(k));
         }
     }
     tag_box.set_visible(!file_tags.is_empty());
@@ -436,11 +417,7 @@ impl FileViews {
         gallery_root.append(&gallery_strip_scroll);
 
         // Empty / status page
-        let empty = libadwaita::StatusPage::builder()
-            .icon_name("folder-symbolic")
-            .title("Pusty folder")
-            .build();
-        empty.add_css_class("compact");
+        let empty = calcite::ui::empty_state("folder-symbolic", "Pusty folder", "Przeciągnij tu pliki albo utwórz nowe.");
 
         stack.add_named(&list_scroll, Some("list"));
         stack.add_named(&grid_scroll, Some("grid"));
@@ -618,6 +595,7 @@ impl FileViews {
             .title("Nazwa")
             .factory(&f_name)
             .expand(true)
+            .fixed_width(200)
             .resizable(true)
             .sorter(&gtk4::CustomSorter::new(|_, _| gtk4::Ordering::Equal))
             .build();
@@ -742,6 +720,7 @@ impl FileViews {
                 .ellipsize(pango::EllipsizeMode::Middle)
                 .justify(gtk4::Justification::Center)
                 .halign(gtk4::Align::Center)
+                .width_chars(11)
                 .max_width_chars(14)
                 .css_classes(["grid-label-pill"])
                 .attributes(&no_hyphens())
