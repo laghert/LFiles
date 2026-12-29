@@ -2,7 +2,7 @@
 name = "lfiles"
 version = "2.1.0"
 edition = "2024"
-description = "LFiles — native Rust GTK4 / Libadwaita file manager for CrystalDE"
+description = "LFiles — menedżer plików CrystalDE (Rust, GTK4, Calcite)"
 license = "GPL-3.0-or-later"
 
 [[bin]]
@@ -11,7 +11,6 @@ path = "src/main.rs"
 
 [dependencies]
 gtk4 = { version = "0.11", package = "gtk4", features = ["v4_22"] }
-libadwaita = { version = "0.9", package = "libadwaita", features = ["v1_9"] }
 calcite = { path = "../CrystalDE/crates/calcite" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

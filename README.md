@@ -4,13 +4,13 @@
   <h1>LFiles</h1>
 
   <p>
-    <strong>A native Rust (GTK4 / Libadwaita) clone of <a href="https://github.com/ToFpon/Odysseus">Odysseus</a> — rebuilt from the ground up to be faster, lighter, smoother, and more capable.</strong><br/>
-    <em>Natywny klon <a href="https://github.com/ToFpon/Odysseus">Odysseusa</a> napisany w języku Rust (GTK4 / Libadwaita) — szybszy, lżejszy, płynniejszy i bardziej rozbudowany.</em>
+    <strong>A native Rust (GTK4 / Calcite) clone of <a href="https://github.com/ToFpon/Odysseus">Odysseus</a> — rebuilt from the ground up to be faster, lighter, smoother, and more capable.</strong><br/>
+    <em>Natywny klon <a href="https://github.com/ToFpon/Odysseus">Odysseusa</a> napisany w języku Rust (GTK4 / Calcite) — szybszy, lżejszy, płynniejszy i bardziej rozbudowany.</em>
   </p>
 
   <p>
     <img src="https://img.shields.io/badge/Language-Rust%202024-orange?logo=rust" alt="Rust 2024" />
-    <img src="https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita-blue?logo=gnome" alt="GTK4 + Libadwaita" />
+    <img src="https://img.shields.io/badge/UI-GTK4%20%2B%20Calcite-blue?logo=gnome" alt="GTK4 + Calcite" />
     <img src="https://img.shields.io/badge/Desktop-CrystalDE%20%2F%20Wayland-purple" alt="CrystalDE / Wayland" />
     <img src="https://img.shields.io/badge/License-GPL--3.0--or--later-green" alt="GPL-3.0-or-later" />
   </p>
@@ -24,12 +24,12 @@
 
 ## Why LFiles? (Odysseus in Rust, Only Better)
 
-**LFiles** (`dev.crystalde.LFiles`) started as a fork of **Odysseus** and evolved into a **complete native Rust rewrite** (`gtk4-rs` + `libadwaita-rs`) tailored for **CrystalDE** and modern Wayland desktops.
+**LFiles** (`dev.crystalde.LFiles`) started as a fork of **Odysseus** and evolved into a **complete native Rust rewrite** (`gtk4-rs` + the CrystalDE `calcite` UI crate) tailored for **CrystalDE** and modern Wayland desktops.
 
 Compared to the original Python Odysseus:
 - **Zero Python runtime & zero GIL**: Single ~1.6 MB native binary with instant startup, lower RAM footprint, and true multi-threaded scanning/thumbnailing.
 - **GPU-Accelerated Renderer Fallback**: Automatically configures GSK rendering (`vulkan` → `gl` → `cairo` fallback) so textures and animations stay smooth in VRAM without CPU bloat.
-- **Fluid Libadwaita Animations**: Native `AdwDialog` spring-like transitions, `GtkRevealer` slide-in panels, animated `AdwTimedAnimation` context menus, and a 60 FPS animated Cairo donut/pie chart for drive usage.
+- **CrystalDE look**: Calcite theme, sidebar, menus and spring motion; no libadwaita.
 - **Cleaner, Smarter UX**:
   - Non-scrolling, two-column **icon-rich context menu** with **highlighted file-specific actions** at the top (e.g. *Play / Edit Audio Tags* for `.mp3`, *Browse / Extract* for `.zip`/`.7z`, *Run in Java* for `.jar`, *PDF Tools* for `.pdf`, *Set as Wallpaper / Image Tools* for images).
   - **Smart Selection vs. Drag & Drop**: Rubberband selection works naturally on unselected items and list columns; Drag & Drop activates when dragging selected items, including dropping directly onto **PathBar breadcrumbs** and **tabs**.
@@ -58,7 +58,7 @@ Compared to the original Python Odysseus:
 
 #### Views & Navigation
 - **4 View Modes**: Compact **List** (`ColumnView`), **Grid** (`GridView`), **Miller Columns**, and **Gallery** view, with `Ctrl+1` / `2` / `3` / `4` and `Ctrl+Scroll` zoom.
-- **Dual Pane Split View (`F3`)**: Dedicated toolbar toggle and split action bar (`F6` Copy to other pane, `Shift+F6` Move to other pane, `Ctrl+Tab` switch active pane).
+- **Dual Pane Split View (`F3`)**: Dedicated toolbar toggle and split action bar (`F5` Copy to other pane, `F6` Move to other pane, `Ctrl+Tab` switch active pane).
 - **Preview Pane (`F4`)**: Slide-in right panel showing large image previews, first-page PDF previews, text file snippets, file metadata, and quick *Open* / *Quick Look* actions.
 - **Quick Look (`Space`)**: Instant popup preview for images, PDFs, text/code, audio/video metadata, and folders.
 - **Rich Tab Management**: `+` button directly on `AdwTabBar`, middle-click folders to open in new tab, and tab right-click menu (*New Tab*, *Duplicate Tab*, *Close Tab*).
@@ -81,7 +81,7 @@ Compared to the original Python Odysseus:
 
 ## Polski
 
-**LFiles** to natywny klon menedżera plików **Odysseus** przepisany od podstaw w języku **Rust** (`gtk4-rs` + `libadwaita-rs`) z myślą o środowisku **CrystalDE** (Wayland/Wayfire) — lżejszy, szybszy i wygodniejszy w codziennym użyciu.
+**LFiles** to natywny klon menedżera plików **Odysseus** przepisany od podstaw w języku **Rust** (`gtk4-rs` + biblioteka `calcite` z CrystalDE) z myślą o środowisku **CrystalDE** (Wayland/Wayfire) — lżejszy, szybszy i wygodniejszy w codziennym użyciu.
 
 ### Co wyróżnia LFiles na tle Odysseusa?
 - **Natywny kod w Rustcie**: brak narzutu Pythona i blokady GIL, błyskawiczny start, niski apetyt na RAM i wielowątkowe skanowanie katalogów oraz generowanie miniatur.
@@ -130,10 +130,10 @@ src/
 | `F4` | Toggle Preview Pane |
 | `Space` | Quick Look |
 | `F2` | Rename / Batch Rename |
-| `F6` / `Shift+F6` | Copy / Move to other pane |
+| `F5` / `F6` | Copy / Move to other pane (dual mode; single pane: `F5` reloads) |
 | `Ctrl+H` | Toggle hidden files |
 | `Ctrl+L` | Focus PathBar entry |
-| `Ctrl+F` | Search files |
+| `Ctrl+F` / `Ctrl+Shift+F` | Search / search file contents |
 | `Ctrl+Shift+N` | New folder |
 | `Alt+Left` / `Alt+Right` / `Alt+Up` | Back / Forward / Parent directory |
 
@@ -143,7 +143,8 @@ src/
 
 ### Prerequisites
 - **Rust toolchain** (`cargo`, `rustc` — Rust 2024 edition)
-- **GTK4** (`>= 4.14`) and **Libadwaita** (`>= 1.5`) development headers
+- **GTK4** (`>= 4.22`) development headers
+- **Calcite** checked out next to this repository (`../CrystalDE/crates/calcite`)
 - Optional runtime tools for extra features: `7z` / `7zip-rar`, `qpdf`, `ffmpeg`, `python3-mutagen`, `ripgrep`
 
 ### Build & Install Locally

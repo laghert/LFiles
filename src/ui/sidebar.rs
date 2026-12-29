@@ -19,7 +19,7 @@ pub struct SidebarItem {
 
 pub struct Sidebar {
     indicator: IndicatorBox,
-    pub root: gtk4::ScrolledWindow,
+    pub root: gtk4::Box,
     items: Rc<RefCell<Vec<SidebarItem>>>,
     list_places: gtk4::ListBox,
     list_bookmarks: gtk4::ListBox,
@@ -36,7 +36,7 @@ fn make_section_label(title: &str) -> gtk4::Label {
     gtk4::Label::builder()
         .label(title)
         .xalign(0.0)
-        .css_classes(["sidebar-heading"])
+        .css_classes(["cl-caps"])
         .build()
 }
 
@@ -47,7 +47,7 @@ fn make_listbox() -> gtk4::ListBox {
         .build()
 }
 
-fn make_row(icon: Option<&str>, gicon: Option<&gio::Icon>, label: &str, dot_hex: Option<&str>) -> gtk4::ListBoxRow {
+fn make_row(icon: Option<&str>, gicon: Option<&gio::Icon>, label: &str, dot_key: Option<&str>) -> gtk4::ListBoxRow {
     let row = gtk4::ListBoxRow::new();
     let hbox = gtk4::Box::builder()
         .spacing(12)
@@ -57,29 +57,12 @@ fn make_row(icon: Option<&str>, gicon: Option<&gio::Icon>, label: &str, dot_hex:
         .margin_bottom(2)
         .build();
 
-    if let Some(hex) = dot_hex {
-        let dot = gtk4::DrawingArea::builder()
-            .width_request(11)
-            .height_request(11)
-            .valign(gtk4::Align::Center)
-            .margin_start(2)
-            .margin_end(2)
-            .build();
-        let r = u8::from_str_radix(&hex[1..3], 16).unwrap_or(128) as f64 / 255.0;
-        let g = u8::from_str_radix(&hex[3..5], 16).unwrap_or(128) as f64 / 255.0;
-        let b = u8::from_str_radix(&hex[5..7], 16).unwrap_or(128) as f64 / 255.0;
-        dot.set_draw_func(move |_, cr, w, h| {
-            cr.set_source_rgb(r, g, b);
-            cr.arc(
-                w as f64 / 2.0,
-                h as f64 / 2.0,
-                (w.min(h) as f64 / 2.0) - 0.5,
-                0.0,
-                std::f64::consts::TAU,
-            );
-            let _ = cr.fill();
-        });
-        hbox.append(&dot);
+    if let Some(key) = dot_key {
+        let slot = gtk4::Box::builder().width_request(16).hexpand(false).build();
+        let dot = calcite::ui::dot(key);
+        dot.set_hexpand(true);
+        slot.append(&dot);
+        hbox.append(&slot);
     } else if let Some(gi) = gicon {
         let img = gtk4::Image::from_gicon(gi);
         hbox.append(&img);
@@ -116,9 +99,8 @@ impl Sidebar {
         let list_devices = make_listbox();
         let list_tags = make_listbox();
 
-        vbox.append(&make_section_label("Ulubione"));
+        vbox.append(&make_section_label("Miejsca"));
         vbox.append(&list_places);
-        vbox.append(&make_section_label("Zakładki"));
         vbox.append(&list_bookmarks);
         vbox.append(&make_section_label("Urządzenia"));
         vbox.append(&list_devices);
@@ -127,7 +109,7 @@ impl Sidebar {
 
         let indicator = IndicatorBox::new();
         indicator.append(&vbox);
-        indicator.set_radius(12.0);
+        indicator.set_radius(10.0);
         for lb in [&list_places, &list_bookmarks, &list_devices, &list_tags] {
             let ind = indicator.downgrade();
             lb.connect_row_selected(move |_, row| {
@@ -137,11 +119,23 @@ impl Sidebar {
             });
         }
 
-        let root = gtk4::ScrolledWindow::builder()
+        let scroll = gtk4::ScrolledWindow::builder()
             .child(&indicator)
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .vexpand(true)
             .build();
+        let root = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).vexpand(true).build();
+        root.append(&scroll);
+        let space = gtk4::Label::builder().xalign(0.0).css_classes(["cl-small"]).margin_start(10).margin_bottom(4).build();
+        let home = gio::File::for_path(env::var_os("HOME").unwrap_or_default());
+        if let Ok(info) = home.query_filesystem_info("filesystem::size,filesystem::free", gio::Cancellable::NONE) {
+            space.set_text(&format!(
+                "{} wolne z {}",
+                crate::scanner::human_size(info.attribute_uint64("filesystem::free")),
+                crate::scanner::human_size(info.attribute_uint64("filesystem::size")),
+            ));
+            root.append(&space);
+        }
 
         let items = Rc::new(RefCell::new(Vec::new()));
         let vol_mon = gio::VolumeMonitor::get();
@@ -260,10 +254,10 @@ impl Sidebar {
         gicon: Option<&gio::Icon>,
         label: &str,
         target: String,
-        dot_hex: Option<&str>,
+        dot_key: Option<&str>,
         on_drop: Option<&Rc<dyn Fn(Vec<PathBuf>, PathBuf, bool)>>,
     ) {
-        let row = make_row(icon, gicon, label, dot_hex);
+        let row = make_row(icon, gicon, label, dot_key);
         if let Some(cb) = on_drop {
             Self::attach_drop(&row, &target, cb);
         }
@@ -445,14 +439,14 @@ impl Sidebar {
     }
 
     fn populate_tags(&self) {
-        for (key, label, hex) in TAGS {
+        for (key, label, _) in TAGS {
             self.add_item(
                 &self.list_tags,
                 None,
                 None,
                 label,
                 format!("tag://{key}"),
-                Some(hex),
+                Some(key),
                 None,
             );
         }

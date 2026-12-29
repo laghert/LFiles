@@ -97,6 +97,7 @@ fn copy_file_chunked(
     let mut fout = fs::File::create(dst)?;
     let name = src.file_name().and_then(|n| n.to_str()).unwrap_or("...");
     loop {
+        wait_while_paused(cancel);
         if cancel.load(Ordering::Relaxed) {
             drop(fout);
             let _ = fs::remove_file(dst);
@@ -203,6 +204,26 @@ fn copy_tree_recursive(
         *done_files += 1;
     }
     Ok(())
+}
+
+thread_local! {
+    /// Flaga pauzy transferu wykonywanego w tym wątku.
+    static PAUSE: std::cell::RefCell<Option<std::sync::Arc<AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn set_pause_flag(flag: Option<std::sync::Arc<AtomicBool>>) {
+    PAUSE.with(|p| *p.borrow_mut() = flag);
+}
+
+/// Czeka, dopóki transfer jest wstrzymany; anulowanie przerywa czekanie.
+fn wait_while_paused(cancel: &AtomicBool) {
+    PAUSE.with(|p| {
+        if let Some(flag) = p.borrow().as_ref() {
+            while flag.load(Ordering::Relaxed) && !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    });
 }
 
 pub fn transfer_sync(sources: &[PathBuf], dest_dir: &Path, is_move: bool) -> TransferResult {

@@ -3,8 +3,7 @@ use gtk4::gdk;
 use gtk4::gio;
 use gtk4::pango;
 use gtk4::prelude::*;
-use libadwaita as adw;
-use libadwaita::prelude::*;
+use calcite::dialog::ToolbarView;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -100,7 +99,7 @@ pub fn icon_for_entry(entry: &FileEntry) -> gio::Icon {
 }
 
 pub struct QuickLook {
-    pub win: adw::Window,
+    pub win: gtk4::Window,
     title_lbl: gtk4::Label,
     stack: gtk4::Stack,
     picture: gtk4::Picture,
@@ -113,11 +112,11 @@ pub struct QuickLook {
 
 impl QuickLook {
     pub fn new(
-        parent: &adw::ApplicationWindow,
+        parent: &gtk4::ApplicationWindow,
         on_open: impl Fn(&FileEntry) + 'static,
         on_step: impl Fn(i32) + 'static,
     ) -> Rc<Self> {
-        let win = adw::Window::builder()
+        let win = gtk4::Window::builder()
             .transient_for(parent)
             .default_width(660)
             .default_height(500)
@@ -125,10 +124,11 @@ impl QuickLook {
             .hide_on_close(true)
             .build();
         win.add_css_class("quicklook-window");
+        win.add_css_class("cl-dialog");
 
-        let tv = adw::ToolbarView::new();
+        let tv = ToolbarView::new();
         tv.add_css_class("lfiles-popup-body");
-        let hb = adw::HeaderBar::new();
+        let hb = gtk4::HeaderBar::new();
         let title_lbl = gtk4::Label::builder()
             .css_classes(["heading"])
             .ellipsize(pango::EllipsizeMode::Middle)
@@ -193,7 +193,7 @@ impl QuickLook {
         stack.add_named(&info_box, Some("info"));
 
         tv.set_content(Some(&stack));
-        win.set_content(Some(&tv));
+        win.set_child(Some(&tv.root));
 
         let ql = Rc::new(Self {
             win: win.clone(),

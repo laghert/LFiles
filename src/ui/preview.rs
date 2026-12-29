@@ -2,6 +2,8 @@ use crate::scanner::{FileEntry, dir_size_progress, format_date, format_items_pl,
 use crate::thumbs;
 use crate::tools;
 use crate::ui::quicklook::icon_for_entry;
+use crate::crystalde;
+use crate::tags;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::pango;
@@ -15,7 +17,10 @@ use std::time::Duration;
 use std::rc::Rc;
 
 pub struct PreviewPane {
-    pub revealer: gtk4::Revealer,
+    pub root: gtk4::Box,
+    tag_row: gtk4::Box,
+    wallpaper: gtk4::Button,
+    actions: [gtk4::Button; 2],
     picture: gtk4::Picture,
     icon: gtk4::Image,
     name_lbl: gtk4::Label,
@@ -34,25 +39,21 @@ impl PreviewPane {
     ) -> Rc<Self> {
         let box_root = gtk4::Box::builder()
             .orientation(gtk4::Orientation::Vertical)
-            .spacing(12)
-            .width_request(300)
-            .margin_top(18)
-            .margin_bottom(18)
-            .margin_start(16)
-            .margin_end(16)
+            .spacing(10)
+            .width_request(260)
             .css_classes(["preview-panel"])
             .build();
 
         let picture = gtk4::Picture::builder()
             .can_shrink(true)
             .content_fit(gtk4::ContentFit::Contain)
-            .height_request(200)
+            .height_request(160)
             .visible(false)
             .build();
-        let icon = gtk4::Image::builder().pixel_size(84).build();
+        let icon = gtk4::Image::builder().pixel_size(80).build();
 
         let name_lbl = gtk4::Label::builder()
-            .css_classes(["title-4"])
+            .css_classes(["cl-section"])
             .wrap(true)
             .justify(gtk4::Justification::Center)
             .ellipsize(pango::EllipsizeMode::Middle)
@@ -85,21 +86,13 @@ impl PreviewPane {
             .css_classes(["dim-label", "caption"])
             .build();
 
-        let btn_box = gtk4::Box::builder()
-            .spacing(8)
-            .halign(gtk4::Align::Center)
-            .margin_top(6)
-            .build();
-        let open_btn = gtk4::Button::builder()
-            .label("Otwórz")
-            .css_classes(["pill", "suggested-action"])
-            .build();
-        let ql_btn = gtk4::Button::builder()
-            .label("Quick Look")
-            .css_classes(["pill"])
-            .build();
-        btn_box.append(&open_btn);
-        btn_box.append(&ql_btn);
+        let tag_row = gtk4::Box::builder().spacing(6).visible(false).build();
+        let open_btn = calcite::ui::button("Otwórz", calcite::ui::Kind::Primary);
+        let ql_btn = calcite::ui::button("", calcite::ui::Kind::Tonal);
+        ql_btn.set_child(Some(&calcite::ui::labelled("view-reveal-symbolic", "Szybki podgląd")));
+        let wallpaper = calcite::ui::button("", calcite::ui::Kind::Tonal);
+        wallpaper.set_child(Some(&calcite::ui::labelled("preferences-desktop-wallpaper-symbolic", "Ustaw jako tapetę")));
+        wallpaper.set_visible(false);
 
         box_root.append(&picture);
         box_root.append(&icon);
@@ -107,14 +100,20 @@ impl PreviewPane {
         box_root.append(&type_lbl);
         box_root.append(&text_scroll);
         box_root.append(&meta_lbl);
-        box_root.append(&btn_box);
+        box_root.append(&tag_row);
+        box_root.append(&open_btn);
+        box_root.append(&ql_btn);
+        box_root.append(&wallpaper);
 
-        let revealer = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideLeft)
-            .transition_duration(200)
-            .reveal_child(false)
-            .child(&box_root)
-            .build();
+        let root = gtk4::Box::builder().hexpand(false).css_classes(["inspector"]).visible(false).build();
+        root.append(
+            &gtk4::ScrolledWindow::builder()
+                .child(&box_root)
+                .hscrollbar_policy(gtk4::PolicyType::Never)
+                .width_request(286)
+                .vexpand(true)
+                .build(),
+        );
 
         let current: Rc<RefCell<Option<FileEntry>>> = Rc::new(RefCell::new(None));
         let cur_c = current.clone();
@@ -124,9 +123,20 @@ impl PreviewPane {
             }
         });
         ql_btn.connect_clicked(move |_| on_quicklook());
+        let cur_c = current.clone();
+        wallpaper.connect_clicked(move |_| {
+            if let Some(e) = cur_c.borrow().as_ref() {
+                if crystalde::set_wallpaper(&e.path, None) {
+                    crystalde::send_island_toast("Tapeta", "Ustawiono nową tapetę", "preferences-desktop-wallpaper-symbolic");
+                }
+            }
+        });
 
         Rc::new(Self {
-            revealer,
+            root,
+            tag_row,
+            wallpaper,
+            actions: [open_btn.clone(), ql_btn.clone()],
             picture,
             icon,
             name_lbl,
@@ -139,6 +149,24 @@ impl PreviewPane {
         })
     }
 
+    pub fn set_visible(&self, visible: bool) {
+        self.root.set_visible(visible);
+        if visible {
+            calcite::motion::fade_in(&self.root);
+        }
+    }
+
+    /// Przy kilku zaznaczonych: podgląd pierwszego i suma wszystkich.
+    pub fn show_selection(&self, selected: &[FileEntry]) {
+        self.show_entry(selected.first());
+        if selected.len() > 1 {
+            let bytes: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
+            let others = selected.len() - 1;
+            self.type_lbl
+                .set_text(&format!("i {others} innych · razem {}", human_size(bytes)));
+        }
+    }
+
     pub fn show_entry(&self, entry: Option<&FileEntry>) {
         let Some(e) = entry else {
             *self.current.borrow_mut() = None;
@@ -149,6 +177,11 @@ impl PreviewPane {
             self.name_lbl.set_text("Brak zaznaczenia");
             self.type_lbl.set_text("Wybierz plik, aby zobaczyć podgląd");
             self.meta_lbl.set_text("");
+            self.tag_row.set_visible(false);
+            self.wallpaper.set_visible(false);
+            for button in &self.actions {
+                button.set_visible(false);
+            }
             return;
         };
 
@@ -169,8 +202,30 @@ impl PreviewPane {
         if e.mtime > 0 {
             meta.push(format!("Zmodyfikowano: {}", format_date(e.mtime)));
         }
+        if !e.is_dir && thumbs::is_image_mime(&e.content_type) {
+            if let Some((_, w, h)) = gtk4::gdk_pixbuf::Pixbuf::file_info(&e.path) {
+                meta.push(format!("Wymiary: {w} × {h}"));
+            }
+        }
         meta.push(format!("Ścieżka: {}", e.path.display()));
         self.meta_lbl.set_text(&meta.join("\n"));
+
+        for button in &self.actions {
+            button.set_visible(true);
+        }
+        while let Some(child) = self.tag_row.first_child() {
+            self.tag_row.remove(&child);
+        }
+        let own = tags::get_tags(&e.path);
+        for key in &own {
+            if let Some((label, _)) = tags::tag_info(key) {
+                self.tag_row.append(&calcite::ui::dot(key));
+                self.tag_row.append(&calcite::ui::label(label, "cl-dim"));
+            }
+        }
+        self.tag_row.set_visible(!own.is_empty());
+        self.wallpaper
+            .set_visible(!e.is_dir && crystalde::is_wallpaper_image(&e.path));
 
         self.size_cancel.borrow().store(true, Ordering::Relaxed);
         if e.is_dir && !e.is_broken_symlink {

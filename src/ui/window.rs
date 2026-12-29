@@ -16,11 +16,13 @@ use crate::ui::views::{FileViews, ViewCallbacks, ViewMode};
 use gtk4::gdk;
 use gtk4::gio;
 use gtk4::glib;
-use gtk4::pango;
 use gtk4::prelude::*;
+use calcite::dialog::{AlertDialog, ResponseAppearance};
+use calcite::menu::Menu;
 use calcite::segmented::{Item as Segment, Segmented};
-use libadwaita as adw;
-use libadwaita::prelude::*;
+use calcite::shell::Shell;
+use calcite::tabs::{TabPage, TabView};
+use calcite::ui::Toast;
 use std::cell::{Cell, RefCell};
 use std::env;
 use std::fs;
@@ -81,8 +83,17 @@ pub struct PaneState {
     pub monitor: RefCell<Option<gio::FileMonitor>>,
 }
 
+/// Ramka panelu: w trybie dwóch paneli ma nagłówek z nazwą folderu.
+pub struct PaneFrame {
+    pub root: gtk4::Box,
+    head: gtk4::Box,
+    title: gtk4::Label,
+    active: gtk4::Label,
+}
+
 pub struct TabWorkspace {
-    pub page: adw::TabPage,
+    pub frames: [PaneFrame; 2],
+    pub page: TabPage,
     pub paned: gtk4::Paned,
     pub panes: [PaneState; 2],
     pub active_idx: Cell<usize>,
@@ -109,98 +120,73 @@ pub fn data_dir() -> PathBuf {
 
 pub fn apply_theme_and_css() {
     let cd = crystalde::read_theme(None);
-    if let Some(gs) = gtk4::Settings::default() {
-        gs.set_gtk_enable_animations(true);
-        if !cd.icon_theme.is_empty() {
-            gs.set_gtk_icon_theme_name(Some(&cd.icon_theme));
-        }
-    }
     let Some(display) = gdk::Display::default() else { return };
-    calcite::style::install(&display);
-    let ddir = data_dir();
+    let mut theme = calcite::theme::user_theme();
+    if let Some(hex) = crystalde::accent_hex(&cd.accent).and_then(|h| calcite::theme::accent_hex(&h)) {
+        theme.accent = hex;
+    }
+    if !cd.icon_theme.is_empty() {
+        theme.icon_theme = Some(cd.icon_theme.clone());
+    }
+    calcite::theme::apply(&display, &theme);
 
-    let base_css = gtk4::CssProvider::new();
-    let base_path = ddir.join("base.css");
-    if base_path.is_file() {
-        base_css.load_from_path(&base_path);
-        gtk4::style_context_add_provider_for_display(
-            &display,
-            &base_css,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
+    let ddir = data_dir();
+    for (name, priority) in [
+        ("base.css", gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION),
+        ("verdict.css", gtk4::STYLE_PROVIDER_PRIORITY_USER + 1),
+    ] {
+        let path = ddir.join(name);
+        if path.is_file() {
+            let css = gtk4::CssProvider::new();
+            css.load_from_path(&path);
+            gtk4::style_context_add_provider_for_display(&display, &css, priority);
+        }
     }
 
     let icons_dir = ddir.join("icons");
     if icons_dir.is_dir() {
         gtk4::IconTheme::for_display(&display).add_search_path(&icons_dir);
     }
-
-    let sm = adw::StyleManager::default();
-    match cd.color_scheme.as_str() {
-        "dark" => sm.set_color_scheme(adw::ColorScheme::ForceDark),
-        "light" => sm.set_color_scheme(adw::ColorScheme::ForceLight),
-        _ => sm.set_color_scheme(adw::ColorScheme::Default),
-    }
-
-    let mut css_lines = Vec::new();
-    if let Some(hex) = crystalde::accent_hex(&cd.accent) {
-        css_lines.push(format!("@define-color accent_bg_color {hex};"));
-        css_lines.push(format!("@define-color accent_color {hex};"));
-    }
-    if cd.renderer_profile == "glass" {
-        let sidebar_alpha = cd.tint_alpha.clamp(0.65, 0.90);
-        css_lines.push(
-            "window.odysseus-window, .file-pane { background-color: @window_bg_color; }".to_string(),
-        );
-        css_lines.push(format!(
-            ".sidebar-pane {{ background-color: alpha(@sidebar_bg_color, {sidebar_alpha:.2}); }}"
-        ));
-    }
-    if !css_lines.is_empty() {
-        let dyn_css = gtk4::CssProvider::new();
-        dyn_css.load_from_string(&css_lines.join("\n"));
-        gtk4::style_context_add_provider_for_display(
-            &display,
-            &dyn_css,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
-        );
-    }
 }
 
-fn color_dot(hex: &str) -> gtk4::DrawingArea {
-    let dot = gtk4::DrawingArea::builder().width_request(12).height_request(12).build();
-    let channel = |i: usize| f64::from(u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(128)) / 255.0;
-    let (r, g, b) = (channel(1), channel(3), channel(5));
-    dot.set_draw_func(move |_, cr, w, h| {
-        cr.set_source_rgb(r, g, b);
-        cr.arc(f64::from(w) / 2.0, f64::from(h) / 2.0, 5.5, 0.0, std::f64::consts::TAU);
-        let _ = cr.fill();
-    });
-    dot
+const SCOPES: [&str; 3] = ["Ten folder", "Katalog domowy", "Cały komputer"];
+const DATES: [(&str, u64); 5] = [("Dowolna data", 0), ("Dzisiaj", 1), ("7 dni", 7), ("30 dni", 30), ("Rok", 365)];
+
+/// Widżety trybu szukania.
+#[derive(Clone)]
+struct SearchUi {
+    button: gtk4::ToggleButton,
+    options: gtk4::Box,
+    entry: gtk4::SearchEntry,
+    scope: Segmented,
+    content: gtk4::Switch,
+    date: gtk4::DropDown,
+    tag: gtk4::DropDown,
 }
 
 pub struct AppWindow {
-    pub win: adw::ApplicationWindow,
-    toast_overlay: adw::ToastOverlay,
+    pub win: gtk4::ApplicationWindow,
+    toast_ui: Toast,
     sidebar: Rc<Sidebar>,
-    tab_view: adw::TabView,
+    tab_view: TabView,
     tabs: Rc<RefCell<Vec<Rc<TabWorkspace>>>>,
     preview_pane: Rc<PreviewPane>,
     preview_btn: gtk4::ToggleButton,
-    dual_bar: gtk4::Revealer,
+    dual_bar: gtk4::Box,
     top_path_stack: gtk4::Stack,
     top_path_box: gtk4::Box,
     top_path_entry: gtk4::Entry,
     bottom_status: gtk4::Label,
-    batch_rev: gtk4::Revealer,
+    batch_rev: gtk4::Box,
     batch_lbl: gtk4::Label,
-    progress_rev: gtk4::Revealer,
-    progress_lbl: gtk4::Label,
-    progress_bar: gtk4::ProgressBar,
+    ops: calcite::ops::OpCard,
+    pause_btn: gtk4::ToggleButton,
     transfer_cancel: Rc<RefCell<Option<Arc<AtomicBool>>>>,
+    transfer_pause: Rc<RefCell<Option<Arc<AtomicBool>>>>,
     search_entry: gtk4::SearchEntry,
+    search_ui: SearchUi,
     kind_filter: Segmented,
-    sort_label: gtk4::Label,
+    sort_buttons: Vec<gtk4::Button>,
     /// Sortowanie katalogu domowego: zwykłe, niezależne od reszty.
     home_sort: Cell<(SortKey, bool)>,
     /// Numer ostatniego szukania: wyniki starszych są porzucane.
@@ -213,10 +199,26 @@ pub struct AppWindow {
     quicklook: Rc<RefCell<Option<Rc<QuickLook>>>>,
 }
 
+fn drop_down(items: &[&str], label: &str) -> gtk4::DropDown {
+    let drop = gtk4::DropDown::from_strings(items);
+    drop.set_tooltip_text(Some(label));
+    drop.add_css_class("search-drop");
+    drop
+}
+
+/// Czas do końca po ludzku.
+fn eta(seconds: u64) -> String {
+    match seconds {
+        0..60 => format!("{seconds} s"),
+        60..3600 => format!("{} min", seconds / 60),
+        _ => format!("{} h {} min", seconds / 3600, seconds % 3600 / 60),
+    }
+}
+
 impl AppWindow {
-    pub fn new(app: &adw::Application, initial_loc: &str) -> Rc<Self> {
+    pub fn new(app: &gtk4::Application, initial_loc: &str) -> Rc<Self> {
         let cfg = settings::load();
-        let win = adw::ApplicationWindow::builder()
+        let win = gtk4::ApplicationWindow::builder()
             .application(app)
             .title(APP_NAME)
             .default_width(cfg.window_width.max(480))
@@ -226,53 +228,21 @@ impl AppWindow {
             .build();
         win.add_css_class("odysseus-window");
 
-        let toast_overlay = adw::ToastOverlay::new();
-        let split = adw::OverlaySplitView::builder()
-            .sidebar_width_fraction(0.21)
-            .min_sidebar_width(210.0)
-            .max_sidebar_width(300.0)
-            .show_sidebar(true)
-            .build();
+        let shell = Shell::new(200);
+        shell.attach(&win);
+        let bar = shell.toolbar.clone();
 
-        let sb_tv = adw::ToolbarView::new();
-        sb_tv.add_css_class("sidebar-pane");
-        let sb_hb = adw::HeaderBar::builder().show_end_title_buttons(false).build();
-        let brand = gtk4::Box::builder().spacing(10).margin_start(14).build();
-        brand.append(&gtk4::Image::builder().icon_name(APP_ID).pixel_size(20).build());
-        brand.append(&gtk4::Label::builder().label(APP_NAME).css_classes(["heading"]).build());
-        sb_hb.pack_start(&brand);
-        sb_hb.set_title_widget(Some(&gtk4::Box::new(gtk4::Orientation::Horizontal, 0)));
-        sb_tv.add_top_bar(&sb_hb);
+        // Gdy panel boczny jest schowany, kontrolki okna przechodzą na pasek.
+        let bar_controls = gtk4::WindowControls::new(gtk4::PackType::Start);
+        bar_controls.set_visible(false);
+        bar.append(&bar_controls);
 
-        let main_tv = adw::ToolbarView::new();
-        main_tv.set_top_bar_style(adw::ToolbarStyle::Flat);
-        let hb = adw::HeaderBar::builder()
-            .css_classes(["main-header"])
-            .show_start_title_buttons(false)
-            .show_end_title_buttons(false)
-            .build();
-        let bar = gtk4::Box::builder().spacing(5).hexpand(true).build();
-        hb.set_title_widget(Some(&bar));
-
-        let sb_btn = gtk4::ToggleButton::builder()
-            .icon_name("sidebar-show-symbolic")
-            .active(true)
-            .tooltip_text("Pasek boczny (Ctrl+F9)")
-            .build();
-        sb_btn
-            .bind_property("active", &split, "show-sidebar")
-            .bidirectional()
-            .build();
+        let sb_btn = calcite::ui::icon_toggle("sidebar-show-symbolic", "Pasek boczny (Ctrl+F9)");
+        sb_btn.set_active(true);
         bar.append(&sb_btn);
 
-        let back_btn = gtk4::Button::builder()
-            .icon_name("go-previous-symbolic")
-            .tooltip_text("Wstecz (Alt+←)")
-            .build();
-        let fwd_btn = gtk4::Button::builder()
-            .icon_name("go-next-symbolic")
-            .tooltip_text("Dalej (Alt+→)")
-            .build();
+        let back_btn = calcite::ui::icon_button("go-previous-symbolic", "Wstecz (Alt+←)");
+        let fwd_btn = calcite::ui::icon_button("go-next-symbolic", "Dalej (Alt+→)");
         bar.append(&back_btn);
         bar.append(&fwd_btn);
 
@@ -309,14 +279,14 @@ impl AppWindow {
         });
         top_path_pill.append(&path_scroll);
         top_path_pill.append(&top_copy_btn);
-        let search_entry = gtk4::SearchEntry::builder()
-            .placeholder_text("Szukaj tu i w podfolderach")
-            .width_chars(18)
-            .search_delay(180)
-            .css_classes(["path-search"])
-            .build();
-        top_path_pill.append(&search_entry);
         top_path_stack.add_named(&top_path_pill, Some("crumbs"));
+        let search_entry = gtk4::SearchEntry::builder()
+            .placeholder_text("Szukaj plików i folderów")
+            .hexpand(true)
+            .search_delay(180)
+            .css_classes(["cl-search"])
+            .build();
+        top_path_stack.add_named(&search_entry, Some("search"));
 
         let top_path_entry = gtk4::Entry::builder()
             .hexpand(true)
@@ -362,7 +332,7 @@ impl AppWindow {
             .active(initial_mode == ViewMode::Gallery)
             .build();
         let modes = [&btn_list, &btn_grid, &btn_cols, &btn_gal];
-        let view_switch = Segmented::new(34, 13.0);
+        let view_switch = Segmented::new(32, 13.0);
         view_switch.set_items(
             ["Lista (Ctrl+1)", "Siatka (Ctrl+2)", "Kolumny (Ctrl+3)", "Galeria (Ctrl+4)"]
                 .map(|t| Segment { label: String::new(), tooltip: t.into() })
@@ -390,143 +360,124 @@ impl AppWindow {
 
         let menu_toggle = |icon: &str, label: &str| {
             gtk4::ToggleButton::builder()
-                .child(&adw::ButtonContent::builder().icon_name(icon).label(label).halign(gtk4::Align::Start).build())
+                .child(&calcite::ui::labelled(icon, label))
                 .css_classes(["flat", "calcite-menu-item"])
                 .build()
         };
         let dual_btn = menu_toggle("view-dual-symbolic", "Dwa panele (F3)");
-        let preview_btn = menu_toggle("sidebar-show-right-symbolic", "Panel podglądu (F4)");
+        let preview_btn = calcite::ui::icon_toggle("sidebar-show-right-symbolic", "Inspektor (F4)");
         let hidden_btn = menu_toggle("view-reveal-symbolic", "Ukryte pliki (Ctrl+H)");
         hidden_btn.set_active(cfg.show_hidden);
         let shortcuts_btn = gtk4::Button::builder()
-            .child(&adw::ButtonContent::builder().icon_name("input-keyboard-symbolic").label("Skróty klawiszowe (F1)").halign(gtk4::Align::Start).build())
+            .child(&calcite::ui::labelled("input-keyboard-symbolic", "Skróty klawiszowe (F1)"))
             .css_classes(["flat", "calcite-menu-item"])
             .build();
-        let more_box = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Vertical)
-            .spacing(2)
-            .build();
+        let more_box = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(2).build();
         more_box.append(&dual_btn);
-        more_box.append(&preview_btn);
         more_box.append(&hidden_btn);
+        more_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+        more_box.append(&calcite::ui::label("Sortuj", "cl-caps"));
+        let sort_buttons: Vec<gtk4::Button> = SORT_CHOICES
+            .iter()
+            .map(|(text, ..)| {
+                let content = gtk4::Box::builder().spacing(8).build();
+                content.append(&gtk4::Image::from_icon_name("object-select-symbolic"));
+                content.append(&calcite::ui::label(text, ""));
+                let item = gtk4::Button::builder().child(&content).css_classes(["flat", "calcite-menu-item"]).build();
+                more_box.append(&item);
+                item
+            })
+            .collect();
         more_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
         more_box.append(&shortcuts_btn);
         let more_pop = gtk4::Popover::builder().child(&more_box).build();
         let pop = more_pop.clone();
         shortcuts_btn.connect_clicked(move |_| pop.popdown());
 
+        let search_btn = calcite::ui::icon_toggle("edit-find-symbolic", "Szukaj (Ctrl+F)");
+        bar.append(&preview_btn);
+        bar.append(&search_btn);
         bar.append(&view_switch);
 
         let new_menu = gio::Menu::new();
         new_menu.append(Some("Nowy folder"), Some("win.new-folder"));
         new_menu.append(Some("Nowy plik…"), Some("win.new-file"));
         new_menu.append(Some("Nowa karta"), Some("win.new-tab"));
-        bar.append(
-            &gtk4::MenuButton::builder()
-                .icon_name("list-add-symbolic")
-                .tooltip_text("Nowy")
-                .menu_model(&new_menu)
-                .build(),
-        );
-        bar.append(
-            &gtk4::MenuButton::builder()
-                .icon_name("view-more-symbolic")
-                .tooltip_text("Więcej")
-                .popover(&more_pop)
-                .build(),
-        );
-        bar.append(&gtk4::WindowControls::new(gtk4::PackType::End));
-        main_tv.add_top_bar(&hb);
+        let new_button = gtk4::MenuButton::builder()
+            .child(&calcite::ui::labelled("list-add-symbolic", "Nowy"))
+            .valign(gtk4::Align::Center)
+            .menu_model(&new_menu)
+            .css_classes(["cl-btn"])
+            .build();
+        bar.append(&new_button);
+        let more_button = gtk4::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text("Więcej")
+            .popover(&more_pop)
+            .valign(gtk4::Align::Center)
+            .css_classes(["cl-icon"])
+            .build();
+        bar.append(&more_button);
 
-        // Pasek filtrów i sortowania pod ścieżką
+        // Opcje szukania: zakres, typ, data, tag i treść plików.
+        let scope = Segmented::new(30, 12.0);
+        scope.set_items(SCOPES.iter().map(|k| Segment { label: k.to_string(), tooltip: String::new() }).collect(), 0);
+        let content_switch = gtk4::Switch::builder().valign(gtk4::Align::Center).build();
+        content_switch.update_property(&[gtk4::accessible::Property::Label("Treść plików")]);
         let kind_filter = Segmented::new(30, 12.0);
-        kind_filter.set_items(
-            KINDS.iter().map(|k| Segment { label: k.to_string(), tooltip: String::new() }).collect(),
-            0,
-        );
-        kind_filter.set_size_request(520, -1);
-        kind_filter.set_halign(gtk4::Align::Start);
-        kind_filter.set_hexpand(true);
-        let sort_label = gtk4::Label::new(None);
-        let sort_box = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).spacing(2).build();
-        let sort_pop = gtk4::Popover::builder().child(&sort_box).build();
-        let sort_btn = gtk4::MenuButton::builder()
-            .child(&sort_label)
-            .popover(&sort_pop)
-            .css_classes(["flat", "sort-button"])
+        kind_filter.set_items(KINDS.iter().map(|k| Segment { label: k.to_string(), tooltip: String::new() }).collect(), 0);
+        let date_drop = drop_down(&DATES.map(|d| d.0), "Data zmiany");
+        let mut tag_names = vec!["Dowolny tag"];
+        tag_names.extend(tags::TAGS.iter().map(|t| t.1));
+        let tag_drop = drop_down(&tag_names, "Tag");
+        let scope_row = gtk4::Box::builder().spacing(8).build();
+        scope_row.append(&calcite::ui::label("Gdzie", "cl-dim"));
+        scope_row.append(&scope);
+        scope_row.append(&calcite::ui::spacer());
+        scope_row.append(&calcite::ui::label("Treść plików", "cl-dim"));
+        scope_row.append(&content_switch);
+        let kind_row = gtk4::Box::builder().spacing(8).build();
+        kind_row.append(&kind_filter);
+        kind_row.append(&calcite::ui::spacer());
+        kind_row.append(&date_drop);
+        kind_row.append(&tag_drop);
+        let search_options = gtk4::Box::builder()
+            .orientation(gtk4::Orientation::Vertical)
+            .spacing(8)
+            .visible(false)
+            .css_classes(["search-options"])
             .build();
-        let filter_row = gtk4::Box::builder().spacing(12).css_classes(["filter-row"]).build();
-        filter_row.append(&kind_filter);
-        filter_row.append(&sort_btn);
-        main_tv.add_top_bar(&filter_row);
-        // Pisanie gdziekolwiek nad listą plików trafia do szukania.
-        search_entry.set_key_capture_widget(Some(&main_tv));
+        search_options.append(&scope_row);
+        search_options.append(&kind_row);
+        shell.body.append(&search_options);
 
-        // TabBar with + button & context menu
-        let tab_menu = gio::Menu::new();
-        tab_menu.append(Some("Nowa karta"), Some("win.new-tab"));
-        tab_menu.append(Some("Duplikuj kartę"), Some("win.duplicate-tab"));
-        tab_menu.append(Some("Zamknij kartę"), Some("win.close-tab"));
+        let tab_view = TabView::new();
+        let tab_add_btn = calcite::ui::icon_button("tab-new-symbolic", "Nowa karta (Ctrl+T)");
+        tab_view.set_end_widget(&tab_add_btn);
 
-        let tab_view = adw::TabView::builder()
-            .vexpand(true)
-            .hexpand(true)
-            .menu_model(&tab_menu)
-            .build();
-        let tab_add_btn = gtk4::Button::builder()
-            .icon_name("tab-new-symbolic")
-            .tooltip_text("Nowa karta (Ctrl+T)")
-            .css_classes(["flat"])
-            .build();
-        let tab_bar = adw::TabBar::builder()
-            .view(&tab_view)
-            .autohide(true)
-            .expand_tabs(true)
-            .end_action_widget(&tab_add_btn)
-            .build();
-        main_tv.add_top_bar(&tab_bar);
+        let dual_bar = gtk4::Box::builder().spacing(8).css_classes(["dual-bar"]).visible(false).build();
+        let copy_other_btn = calcite::ui::button("Kopiuj do drugiego panelu  F5", calcite::ui::Kind::Primary);
+        let move_other_btn = calcite::ui::button("Przenieś  F6", calcite::ui::Kind::Tonal);
+        let switch_pane_btn = calcite::ui::button("Przełącz panel  Ctrl+Tab", calcite::ui::Kind::Ghost);
+        let dual_term_btn = calcite::ui::icon_button("utilities-terminal-symbolic", "Otwórz w terminalu");
+        dual_bar.append(&copy_other_btn);
+        dual_bar.append(&move_other_btn);
+        dual_bar.append(&switch_pane_btn);
+        dual_bar.append(&calcite::ui::spacer());
+        dual_bar.append(&dual_term_btn);
 
-        // Dual-panel action bar (shown when F3 split is active)
-        let dual_act_bar = gtk4::ActionBar::builder().css_classes(["dual-bar"]).build();
-        let copy_other_btn = gtk4::Button::builder()
-            .label("Kopiuj do drugiego panelu (F6)")
-            .css_classes(["suggested-action"])
-            .build();
-        let move_other_btn = gtk4::Button::builder()
-            .label("Przenieś do drugiego panelu (Shift+F6)")
-            .build();
-        let switch_pane_btn = gtk4::Button::builder()
-            .label("Przełącz panel (Ctrl+Tab)")
-            .build();
-        let dual_term_btn = gtk4::Button::builder()
-            .icon_name("utilities-terminal-symbolic")
-            .tooltip_text("Otwórz w terminalu")
-            .build();
-        let dual_center = gtk4::Box::builder().spacing(8).build();
-        dual_center.append(&copy_other_btn);
-        dual_center.append(&move_other_btn);
-        dual_center.append(&switch_pane_btn);
-        dual_act_bar.set_center_widget(Some(&dual_center));
-        dual_act_bar.pack_end(&dual_term_btn);
-        let dual_bar = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideUp)
-            .transition_duration(180)
-            .reveal_child(false)
-            .child(&dual_act_bar)
-            .build();
-        main_tv.add_bottom_bar(&dual_bar);
-
-        let bottom_bar = gtk4::Box::builder()
-            .spacing(12)
-            .css_classes(["finder-bottom-bar"])
-            .build();
         let bottom_status = gtk4::Label::builder()
-            .xalign(1.0)
-            .hexpand(true)
-            .css_classes(["dim-label", "numeric"])
+            .xalign(0.0)
+            .css_classes(["cl-small", "numeric", "status-line"])
             .build();
-        bottom_bar.append(&bottom_status);
-        main_tv.add_bottom_bar(&bottom_bar);
+
+        // Panel operacji: postęp, prędkość, pauza i anulowanie.
+        let ops = calcite::ops::OpCard::new();
+        ops.root.add_css_class("ops-panel");
+        let pause_btn = calcite::ui::icon_toggle("media-playback-pause-symbolic", "Wstrzymaj");
+        let cancel_btn = calcite::ui::icon_button("window-close-symbolic", "Anuluj");
+        ops.add_action(&pause_btn);
+        ops.add_action(&cancel_btn);
 
         let aw_slot: Rc<RefCell<Option<Rc<Self>>>> = Rc::new(RefCell::new(None));
 
@@ -555,8 +506,7 @@ impl AppWindow {
                 }
             },
         );
-        sb_tv.set_content(Some(&sidebar.root));
-        split.set_sidebar(Some(&sb_tv));
+        shell.sidebar.append(&sidebar.root);
 
         let aw_pv_open = aw_slot.clone();
         let aw_pv_ql = aw_slot.clone();
@@ -574,21 +524,28 @@ impl AppWindow {
         );
 
         let center_box = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-        center_box.append(&tab_view);
-        center_box.append(&preview_pane.revealer);
+        center_box.set_vexpand(true);
+        center_box.append(tab_view.widget());
+        center_box.append(&preview_pane.root);
+        shell.body.append(&center_box);
+        shell.body.append(&dual_bar);
+        shell.body.append(&ops.root);
+        shell.body.append(&bottom_status);
 
         let batch_lbl = gtk4::Label::builder()
             .label("0 zazn.")
-            .css_classes(["caption", "heading"])
-            .margin_start(6)
+            .css_classes(["heading"])
+            .margin_start(8)
             .margin_end(4)
             .build();
-        let batch_box = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Horizontal)
+        let batch_rev = gtk4::Box::builder()
             .spacing(4)
+            .halign(gtk4::Align::Center)
+            .valign(gtk4::Align::End)
             .css_classes(["calcite-bar", "batch-pill"])
+            .visible(false)
             .build();
-        batch_box.append(&batch_lbl);
+        batch_rev.append(&batch_lbl);
         for (icon, label, act) in [
             ("edit-copy-symbolic", "Kopiuj", "win.copy"),
             ("edit-cut-symbolic", "Wytnij", "win.cut"),
@@ -596,66 +553,35 @@ impl AppWindow {
             ("user-trash-symbolic", "Do kosza", "win.trash"),
         ] {
             let b = gtk4::Button::builder()
-                .child(&adw::ButtonContent::builder().icon_name(icon).label(label).build())
+                .child(&calcite::ui::labelled(icon, label))
                 .action_name(act)
-                .css_classes(["flat"])
+                .css_classes(["cl-btn", "ghost"])
                 .build();
             if act == "win.trash" {
-                b.add_css_class("trash-action");
+                b.add_css_class("danger");
             }
-            batch_box.append(&b);
+            batch_rev.append(&b);
         }
-        let batch_rev = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideUp)
-            .transition_duration(180)
-            .reveal_child(false)
-            .halign(gtk4::Align::Center)
-            .valign(gtk4::Align::End)
-            .child(&batch_box)
-            .build();
+        shell.overlay.add_overlay(&batch_rev);
+        let toast_ui = Toast::new(&shell.overlay);
 
-        let progress_lbl = gtk4::Label::builder()
-            .label("Kopiowanie…")
-            .css_classes(["caption"])
-            .ellipsize(pango::EllipsizeMode::Middle)
-            .xalign(0.0)
-            .hexpand(true)
-            .build();
-        let progress_bar = gtk4::ProgressBar::builder()
-            .width_request(200)
-            .valign(gtk4::Align::Center)
-            .build();
-        let cancel_btn = gtk4::Button::builder()
-            .label("Anuluj")
-            .css_classes(["flat", "destructive-action", "caption"])
-            .build();
-        let progress_row = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Horizontal)
-            .spacing(10)
-            .css_classes(["calcite-bar", "batch-pill", "transfer-progress-pill"])
-            .build();
-        progress_row.append(&progress_lbl);
-        progress_row.append(&progress_bar);
-        progress_row.append(&cancel_btn);
-        let progress_rev = gtk4::Revealer::builder()
-            .transition_type(gtk4::RevealerTransitionType::SlideDown)
-            .transition_duration(180)
-            .reveal_child(false)
-            .halign(gtk4::Align::Center)
-            .valign(gtk4::Align::Start)
-            .margin_top(10)
-            .child(&progress_row)
-            .build();
+        let transfer_pause: Rc<RefCell<Option<Arc<AtomicBool>>>> = Rc::default();
+        let tp_click = transfer_pause.clone();
+        pause_btn.connect_toggled(move |b| {
+            if let Some(flag) = tp_click.borrow().as_ref() {
+                flag.store(b.is_active(), Ordering::Relaxed);
+            }
+            b.set_icon_name(if b.is_active() { "media-playback-start-symbolic" } else { "media-playback-pause-symbolic" });
+            b.set_tooltip_text(Some(if b.is_active() { "Wznów" } else { "Wstrzymaj" }));
+        });
 
-        let center_overlay = gtk4::Overlay::new();
-        center_overlay.set_child(Some(&center_box));
-        center_overlay.add_overlay(&batch_rev);
-        center_overlay.add_overlay(&progress_rev);
-
-        main_tv.set_content(Some(&center_overlay));
-        split.set_content(Some(&main_tv));
-        toast_overlay.set_child(Some(&split));
-        win.set_content(Some(&toast_overlay));
+        let (side, controls) = (shell.sidebar.parent(), bar_controls.clone());
+        sb_btn.connect_toggled(move |b| {
+            if let Some(side) = &side {
+                side.set_visible(b.is_active());
+            }
+            controls.set_visible(!b.is_active());
+        });
 
         let transfer_cancel: Rc<RefCell<Option<Arc<AtomicBool>>>> = Rc::new(RefCell::new(None));
         let tc_click = transfer_cancel.clone();
@@ -667,7 +593,7 @@ impl AppWindow {
 
         let aw = Rc::new(Self {
             win: win.clone(),
-            toast_overlay,
+            toast_ui,
             sidebar,
             tab_view: tab_view.clone(),
             tabs: Rc::new(RefCell::new(Vec::new())),
@@ -680,13 +606,22 @@ impl AppWindow {
             bottom_status,
             batch_rev,
             batch_lbl,
-            progress_rev,
-            progress_lbl,
-            progress_bar,
+            ops,
+            pause_btn,
             transfer_cancel,
-            search_entry,
+            transfer_pause,
+            search_entry: search_entry.clone(),
+            search_ui: SearchUi {
+                button: search_btn,
+                options: search_options,
+                entry: search_entry,
+                scope,
+                content: content_switch,
+                date: date_drop,
+                tag: tag_drop,
+            },
             kind_filter,
-            sort_label,
+            sort_buttons,
             home_sort: Cell::new((SortKey::Name, false)),
             search_seq: Cell::new(0),
             dual_btn: dual_btn.clone(),
@@ -699,7 +634,7 @@ impl AppWindow {
         *aw_slot.borrow_mut() = Some(aw.clone());
 
         let aw_tab = aw.clone();
-        tab_view.connect_selected_page_notify(move |_| {
+        tab_view.connect_selected_page_notify(move || {
             aw_tab.on_tab_switched();
         });
 
@@ -741,18 +676,28 @@ impl AppWindow {
             aw_kind.kind_filter.select(i);
             aw_kind.apply_filter();
         });
-        for (text, key, desc) in SORT_CHOICES {
-            let item = gtk4::Button::builder()
-                .label(text)
-                .css_classes(["flat", "calcite-menu-item"])
-                .build();
+        for (item, (_, key, desc)) in aw.sort_buttons.iter().zip(SORT_CHOICES) {
             let aw_sort = aw.clone();
-            let pop = sort_pop.clone();
+            let pop = more_pop.clone();
             item.connect_clicked(move |_| {
                 pop.popdown();
                 aw_sort.set_sort(key, desc);
             });
-            sort_box.append(&item);
+        }
+
+        // Tryb szukania.
+        let aw_s = aw.clone();
+        aw.search_ui.button.connect_toggled(move |b| aw_s.set_search_mode(b.is_active()));
+        let aw_s = aw.clone();
+        aw.search_ui.scope.connect_picked(move |i| {
+            aw_s.search_ui.scope.select(i);
+            aw_s.apply_filter();
+        });
+        let aw_s = aw.clone();
+        aw.search_ui.content.connect_active_notify(move |_| aw_s.apply_filter());
+        for drop in [&aw.search_ui.date, &aw.search_ui.tag] {
+            let aw_s = aw.clone();
+            drop.connect_selected_notify(move |_| aw_s.apply_filter());
         }
 
         let pe_focus = gtk4::EventControllerFocus::new();
@@ -776,13 +721,8 @@ impl AppWindow {
         aw.top_path_entry.add_controller(pe_focus);
 
         let aw_close_tab = aw.clone();
-        tab_view.connect_close_page(move |tv, page| {
-            let close = tv.n_pages() > 1;
-            if close {
-                aw_close_tab.tabs.borrow_mut().retain(|t| t.page != *page);
-            }
-            tv.close_page_finish(page, close);
-            glib::Propagation::Stop
+        tab_view.connect_page_closed(move |page| {
+            aw_close_tab.tabs.borrow_mut().retain(|t| t.page != *page);
         });
 
         let aw_nt2 = aw.clone();
@@ -812,7 +752,7 @@ impl AppWindow {
 
         let aw_pv = aw.clone();
         preview_btn.connect_toggled(move |b| {
-            aw_pv.preview_pane.revealer.set_reveal_child(b.is_active());
+            aw_pv.preview_pane.set_visible(b.is_active());
             if b.is_active() {
                 let first = aw_pv.active_views().selected_entries().into_iter().next();
                 aw_pv.preview_pane.show_entry(first.as_ref());
@@ -849,7 +789,7 @@ impl AppWindow {
                 match mode.as_str() {
                     "grid" => {
                         aw_demo.active_views().set_mode(ViewMode::Grid);
-                        aw_demo.preview_pane.revealer.set_reveal_child(true);
+                        aw_demo.preview_btn.set_active(true);
                         if let Ok(entries) = crate::scanner::scan_dir(&demo_dir, false, crate::scanner::SortKey::Name, false) {
                             if let Some(entry) = entries.into_iter().find(|e| e.name == "render_crystal_ui.png") {
                                 aw_demo.preview_pane.show_entry(Some(&entry));
@@ -975,19 +915,36 @@ impl AppWindow {
         let tab_holder: Rc<RefCell<Option<Rc<TabWorkspace>>>> = Rc::new(RefCell::new(None));
         let left_pane = make_pane_views(0, tab_holder.clone());
         let right_pane = make_pane_views(1, tab_holder.clone());
-        right_pane.views.stack.set_visible(false);
+
+        let frames = [&left_pane, &right_pane].map(|pane| {
+            let title = calcite::ui::line("", "heading");
+            let active = calcite::ui::label("Aktywny panel", "cl-accent");
+            let head = gtk4::Box::builder().spacing(8).css_classes(["pane-head"]).visible(false).build();
+            head.append(&gtk4::Image::from_icon_name("folder-symbolic"));
+            head.append(&title);
+            head.append(&active);
+            let root = gtk4::Box::builder().orientation(gtk4::Orientation::Vertical).css_classes(["pane-frame"]).build();
+            pane.views.stack.set_vexpand(true);
+            root.append(&head);
+            root.append(&pane.views.stack);
+            PaneFrame { root, head, title, active }
+        });
+        frames[0].root.add_css_class("active");
+        frames[1].active.set_visible(false);
+        frames[1].root.set_visible(false);
 
         let paned = gtk4::Paned::builder()
             .orientation(gtk4::Orientation::Horizontal)
             .wide_handle(false)
             .resize_start_child(true)
             .resize_end_child(true)
-            .start_child(&left_pane.views.stack)
-            .end_child(&right_pane.views.stack)
+            .start_child(&frames[0].root)
+            .end_child(&frames[1].root)
             .build();
 
         let page = self.tab_view.append(&paned);
         let tw = Rc::new(TabWorkspace {
+            frames,
             page: page.clone(),
             paned,
             panes: [left_pane, right_pane],
@@ -1028,8 +985,12 @@ impl AppWindow {
             .views
             .stack
             .remove_css_class("active-pane");
+        tw.frames[tw.active_idx.get()].root.remove_css_class("active");
+        tw.frames[tw.active_idx.get()].active.set_visible(false);
         tw.active_idx.set(idx);
         tw.panes[idx].views.stack.add_css_class("active-pane");
+        tw.frames[idx].root.add_css_class("active");
+        tw.frames[idx].active.set_visible(true);
         let loc = tw.panes[idx].loc.borrow().clone();
         if !loc.is_empty() {
             self.sidebar.select_target(&loc);
@@ -1044,7 +1005,7 @@ impl AppWindow {
         }
         let tw = self.current_tab();
         self.dual_btn.set_active(tw.dual_mode.get());
-        self.dual_bar.set_reveal_child(tw.dual_mode.get());
+        self.dual_bar.set_visible(tw.dual_mode.get());
         let loc = tw.panes[tw.active_idx.get()].loc.borrow().clone();
         if !loc.is_empty() {
             self.sidebar.select_target(&loc);
@@ -1061,8 +1022,11 @@ impl AppWindow {
         }
         let tw = self.current_tab();
         tw.dual_mode.set(on);
-        tw.panes[1].views.stack.set_visible(on);
-        self.dual_bar.set_reveal_child(on);
+        tw.frames[1].root.set_visible(on);
+        for frame in &tw.frames {
+            frame.head.set_visible(on);
+        }
+        self.dual_bar.set_visible(on);
         if on {
             if tw.panes[1].loc.borrow().is_empty() {
                 let loc = tw.panes[0].loc.borrow().clone();
@@ -1107,12 +1071,30 @@ impl AppWindow {
 
     fn update_sort_label(&self) {
         let current = self.sort_for(&self.active_pane_loc());
-        let text = SORT_CHOICES
-            .iter()
-            .find(|(_, k, d)| (*k, *d) == current)
-            .map(|(t, ..)| *t)
-            .unwrap_or("Własne");
-        self.sort_label.set_text(&format!("Sortuj: {text}"));
+        for (item, (_, key, desc)) in self.sort_buttons.iter().zip(SORT_CHOICES) {
+            if let Some(mark) = item.child().and_then(|c| c.first_child()) {
+                mark.set_opacity(if (key, desc) == current { 1.0 } else { 0.0 });
+            }
+        }
+    }
+
+    fn set_search_mode(self: &Rc<Self>, on: bool) {
+        let ui = &self.search_ui;
+        ui.button.set_active(on);
+        ui.options.set_visible(on);
+        if on {
+            self.top_path_stack.set_visible_child_name("search");
+            calcite::motion::fade_in(&ui.options);
+            ui.entry.grab_focus();
+        } else {
+            self.top_path_stack.set_visible_child_name("crumbs");
+            let was = self.filtering();
+            self.reset_filters();
+            if was {
+                self.apply_filter();
+            }
+            self.active_views().list_view.grab_focus();
+        }
     }
 
     fn wire_controls(
@@ -1165,10 +1147,7 @@ impl AppWindow {
         let aw_c = self.clone();
         self.search_entry.connect_search_changed(move |_| aw_c.apply_filter());
         let aw_c = self.clone();
-        self.search_entry.connect_stop_search(move |e| {
-            e.set_text("");
-            aw_c.active_views().list_view.grab_focus();
-        });
+        self.search_entry.connect_stop_search(move |_| aw_c.set_search_mode(false));
 
         let keys = gtk4::EventControllerKey::builder()
             .propagation_phase(gtk4::PropagationPhase::Capture)
@@ -1241,10 +1220,10 @@ impl AppWindow {
                     return glib::Propagation::Stop;
                 }
             }
-            if key == gdk::Key::F6 {
-                let tw = aw_k.current_tab();
-                if tw.dual_mode.get() {
-                    aw_k.transfer_to_other_pane(shift);
+            // W dwóch panelach: F5 kopiuje, F6 przenosi.
+            if key == gdk::Key::F5 || key == gdk::Key::F6 {
+                if aw_k.current_tab().dual_mode.get() {
+                    aw_k.transfer_to_other_pane(key == gdk::Key::F6);
                     return glib::Propagation::Stop;
                 }
             }
@@ -1268,12 +1247,11 @@ impl AppWindow {
                 hb.set_active(!hb.is_active());
                 return glib::Propagation::Stop;
             }
-            if ctrl && shift && (key == gdk::Key::f || key == gdk::Key::F) {
-                aw_k.open_deep_search();
-                return glib::Propagation::Stop;
-            }
             if ctrl && (key == gdk::Key::f || key == gdk::Key::F) {
-                aw_k.search_entry.grab_focus();
+                aw_k.set_search_mode(true);
+                if shift {
+                    aw_k.search_ui.content.set_active(true);
+                }
                 return glib::Propagation::Stop;
             }
             if ctrl && (key == gdk::Key::c || key == gdk::Key::C) && !shift {
@@ -1335,6 +1313,25 @@ impl AppWindow {
             glib::Propagation::Proceed
         });
         self.win.add_controller(keys);
+
+        // Pisanie nad listą plików otwiera szukanie z wpisanym znakiem.
+        let typing = gtk4::EventControllerKey::new();
+        let aw_t = self.clone();
+        typing.connect_key_pressed(move |_, key, _, state| {
+            let in_text = gtk4::prelude::GtkWindowExt::focus(&aw_t.win)
+                .is_some_and(|w| w.is::<gtk4::Text>());
+            let plain = !state.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::ALT_MASK);
+            match key.to_unicode() {
+                Some(c) if plain && !in_text && c.is_alphanumeric() => {
+                    aw_t.set_search_mode(true);
+                    aw_t.search_entry.set_text(&c.to_string());
+                    aw_t.search_entry.set_position(-1);
+                    glib::Propagation::Stop
+                }
+                _ => glib::Propagation::Proceed,
+            }
+        });
+        self.win.add_controller(typing);
 
         let zoom_scroll = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::VERTICAL);
         zoom_scroll.set_propagation_phase(gtk4::PropagationPhase::Capture);
@@ -1660,7 +1657,7 @@ impl AppWindow {
     }
 
     pub fn toast(&self, msg: &str) {
-        self.toast_overlay.add_toast(adw::Toast::new(msg));
+        self.toast_ui.show(msg);
     }
 
     pub fn navigate_and_select(
@@ -1701,6 +1698,9 @@ impl AppWindow {
                 tw.panes[idx].back_stack.borrow_mut().push(cur);
                 tw.panes[idx].forward_stack.borrow_mut().clear();
             }
+        }
+        if self.search_ui.button.is_active() {
+            self.search_ui.button.set_active(false);
         }
         self.reset_filters();
         *tw.panes[idx].loc.borrow_mut() = loc_str.clone();
@@ -1870,6 +1870,7 @@ impl AppWindow {
             }
         }
 
+        tw.frames[idx].title.set_text(&tab_title);
         if idx == tw.active_idx.get() {
             tw.page.set_title(&tab_title);
             if tw.page == self.current_tab().page {
@@ -1881,41 +1882,74 @@ impl AppWindow {
         }
     }
 
-    /// Filtr typu i szukany tekst: najpierw ten folder, potem dochodzą wyniki z podfolderów.
+    /// Filtry trybu szukania (typ, data, tag) dla jednego wpisu.
+    fn matches_filters(&self) -> impl Fn(&FileEntry) -> bool + use<> {
+        let kind = self.kind_filter.selected();
+        let days = DATES.get(self.search_ui.date.selected() as usize).map_or(0, |d| d.1);
+        let since = (days > 0).then(|| {
+            let now = glib::real_time() / 1_000_000;
+            // „Dzisiaj” to od północy, reszta to tyle pełnych dni wstecz.
+            if days == 1 { scanner::date_group_starts()[0] } else { now - (days as i64) * 86_400 }
+        });
+        let tagged = (self.search_ui.tag.selected() as usize)
+            .checked_sub(1)
+            .and_then(|i| tags::TAGS.get(i))
+            .map(|t| tags::paths_with_tag(t.0));
+        move |e: &FileEntry| {
+            kind_matches(kind, e)
+                && since.is_none_or(|s| e.mtime >= s)
+                && tagged.as_ref().is_none_or(|t| t.contains(&e.path))
+        }
+    }
+
+    /// Szukany tekst i filtry: najpierw ten folder, potem dochodzą wyniki z zakresu.
     fn apply_filter(self: &Rc<Self>) {
         let query = self.search_entry.text().to_lowercase();
-        let kind = self.kind_filter.selected();
+        let matches = self.matches_filters();
+        let scope = self.search_ui.scope.selected();
+        let in_content = self.search_ui.content.is_active();
         let tw = self.current_tab();
         let idx = tw.active_idx.get();
         let pane = &tw.panes[idx];
         let loc = pane.loc.borrow().clone();
         let dir = PathBuf::from(&loc);
-        let found: Vec<FileEntry> = pane
-            .all_entries
-            .borrow()
-            .iter()
-            .filter(|e| e.name_lower.contains(&query) && kind_matches(kind, e))
-            .cloned()
-            .collect();
+        // Przy szukaniu gdzie indziej albo w treści lista folderu nie jest wynikiem.
+        let local = scope == 0 && !in_content || query.chars().count() < 2;
+        let found: Vec<FileEntry> = if local {
+            pane.all_entries
+                .borrow()
+                .iter()
+                .filter(|e| e.name_lower.contains(&query) && matches(e))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         pane.views.set_entries(&dir, found.clone());
         self.update_status(&loc);
 
         let seq = self.search_seq.get().wrapping_add(1);
         self.search_seq.set(seq);
-        if query.chars().count() < 2 || !dir.is_dir() {
+        let root = match scope {
+            1 => glib::home_dir(),
+            2 => PathBuf::from("/"),
+            _ => dir.clone(),
+        };
+        if query.chars().count() < 2 || !root.is_dir() {
             return;
         }
         let (key, reverse) = self.sort_for(&loc);
         let aw = self.clone();
         let tw = tw.clone();
         glib::MainContext::default().spawn_local(async move {
-            let (root, q) = (dir.clone(), query.clone());
-            let Ok(paths) = gio::spawn_blocking(move || {
+            let q = query.clone();
+            let skip_parent = local.then(|| root.clone());
+            let Ok(entries) = gio::spawn_blocking(move || {
                 let hits = std::cell::RefCell::new(Vec::new());
-                tools::deep_search_streaming(&root, &q, false, |batch| hits.borrow_mut().extend(batch));
+                tools::deep_search_streaming(&root, &q, in_content, |batch| hits.borrow_mut().extend(batch));
                 hits.into_inner()
                     .into_iter()
-                    .filter(|p: &PathBuf| p.parent() != Some(root.as_path()))
+                    .filter(|p: &PathBuf| skip_parent.as_deref().is_none_or(|r| p.parent() != Some(r)))
                     .filter_map(|p| scanner::entry_from_path(&p))
                     .collect::<Vec<_>>()
             })
@@ -1928,7 +1962,7 @@ impl AppWindow {
                 return;
             }
             let mut all = found;
-            all.extend(paths.into_iter().filter(|e| kind_matches(kind, e)));
+            all.extend(entries.into_iter().filter(|e| matches(e)));
             scanner::sort_entries(&mut all, key, reverse);
             pane.views.set_entries(&dir, all);
             aw.update_status(&loc);
@@ -1940,25 +1974,17 @@ impl AppWindow {
         self.search_seq.set(self.search_seq.get().wrapping_add(1));
         self.search_entry.set_text("");
         self.kind_filter.select(0);
+        self.search_ui.scope.select(0);
+        self.search_ui.content.set_active(false);
+        self.search_ui.date.set_selected(0);
+        self.search_ui.tag.set_selected(0);
     }
 
     fn filtering(&self) -> bool {
-        !self.search_entry.text().is_empty() || self.kind_filter.selected() != 0
-    }
-
-    fn open_deep_search(self: &Rc<Self>) {
-        let dir = PathBuf::from(self.active_pane_loc());
-        if !dir.is_dir() {
-            return;
-        }
-        let aw_c = self.clone();
-        dialogs::show_deep_search_dialog(&self.win, dir, move |path| {
-            if path.is_dir() {
-                aw_c.navigate(&path.to_string_lossy(), true);
-            } else if let Some(parent) = path.parent() {
-                aw_c.navigate(&parent.to_string_lossy(), true);
-            }
-        });
+        !self.search_entry.text().is_empty()
+            || self.kind_filter.selected() != 0
+            || self.search_ui.date.selected() != 0
+            || self.search_ui.tag.selected() != 0
     }
 
     fn go_back(self: &Rc<Self>) {
@@ -2072,14 +2098,17 @@ impl AppWindow {
             let bytes: u64 = selected.iter().filter(|e| !e.is_dir).map(|e| e.size).sum();
             self.batch_lbl
                 .set_text(&format!("Zaznaczone: {count} · {}", scanner::human_size(bytes)));
-            self.batch_rev.set_reveal_child(true);
+            if !self.batch_rev.is_visible() {
+                self.batch_rev.set_visible(true);
+                calcite::motion::fade_in(&self.batch_rev);
+            }
         } else {
-            self.batch_rev.set_reveal_child(false);
+            self.batch_rev.set_visible(false);
+        }
+        if self.preview_btn.is_active() {
+            self.preview_pane.show_selection(&selected);
         }
         let first = selected.into_iter().next();
-        if self.preview_btn.is_active() {
-            self.preview_pane.show_entry(first.as_ref());
-        }
         if let Some(ql) = self.quicklook.borrow().as_ref() {
             if ql.win.is_visible() {
                 if let Some(e) = first {
@@ -2309,248 +2338,129 @@ impl AppWindow {
         if sel_n > 0 {
             parts.push(format!("zaznaczono: {sel_n}"));
         }
-        let dir = Path::new(loc);
-        if dir.is_dir() {
-            if let Some(free) = fileops::free_space(dir) {
-                parts.push(format!("wolne: {}", scanner::human_size(free)));
-            }
-        }
         self.bottom_status.set_text(&parts.join("  ·  "));
     }
 
+    /// Akcja okna jako domknięcie dla pozycji menu.
+    fn act(&self, name: &'static str) -> impl Fn() + 'static {
+        let win = self.win.clone();
+        move || gio::prelude::ActionGroupExt::activate_action(&win, name, None)
+    }
+
     fn show_context_menu(self: &Rc<Self>, x: f64, y: f64, on_item: bool) {
-        let pop = gtk4::Popover::builder()
-            .has_arrow(false)
-            .autohide(true)
-            .css_classes(["lfiles-ctx-pop"])
-            .build();
-        pop.set_parent(&self.active_views().stack);
-        pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-
-        let root_box = gtk4::Box::builder()
-            .orientation(gtk4::Orientation::Vertical)
-            .spacing(4)
-            .width_request(290)
-            .build();
-
-        let make_btn = |icon: &str, label: &str, action: &str, highlight: bool| -> gtk4::Button {
-            let b = gtk4::Button::builder()
-                .css_classes(if highlight {
-                    vec!["flat", "ctx-row-btn", "ctx-highlight"]
-                } else {
-                    vec!["flat", "ctx-row-btn"]
-                })
-                .build();
-            let hb = gtk4::Box::builder().spacing(10).build();
-            hb.append(&gtk4::Image::builder().icon_name(icon).pixel_size(16).build());
-            hb.append(
-                &gtk4::Label::builder()
-                    .label(label)
-                    .xalign(0.0)
-                    .hexpand(true)
-                    .ellipsize(pango::EllipsizeMode::End)
-                    .build(),
-            );
-            b.set_child(Some(&hb));
-            let pop_c = pop.clone();
-            let act = action.to_string();
-            let win_c = self.win.clone();
-            b.connect_clicked(move |_| {
-                pop_c.popdown();
-                gtk4::gio::prelude::ActionGroupExt::activate_action(&win_c, &act.trim_start_matches("win."), None);
-            });
-            b
+        let menu = Menu::new(&self.active_views().stack);
+        let item = |menu: &Menu, icon: &str, label: &str, shortcut: &str, action: &'static str| {
+            menu.item(icon, label, shortcut, self.act(action));
         };
 
-        let sel = if on_item {
-            self.active_views().selected_entries()
-        } else {
-            Vec::new()
-        };
+        let sel = if on_item { self.active_views().selected_entries() } else { Vec::new() };
         let one = if sel.len() == 1 { sel.first() } else { None };
 
-        if !sel.is_empty() {
-            // 1. Highlighted file-specific actions at top!
-            if let Some(entry) = one {
-                if entry.is_dir {
-                    root_box.append(&make_btn("folder-open-symbolic", "Otwórz", "win.open", true));
-                    root_box.append(&make_btn("tab-new-symbolic", "Otwórz w nowej karcie", "win.open-new-tab", false));
-                    root_box.append(&make_btn("utilities-terminal-symbolic", "Otwórz w terminalu (crystal-term)", "win.crystal-terminal", false));
-                    root_box.append(&make_btn("bookmark-new-symbolic", "Dodaj / usuń zakładkę", "win.bookmark-toggle", false));
-                } else if tools::is_jar(&entry.path) {
-                    root_box.append(&make_btn("application-x-executable-symbolic", "Uruchom (.jar) w Java", "win.run-jar", true));
-                } else if tools::is_archive(&entry.path) {
-                    root_box.append(&make_btn("package-x-generic-symbolic", "Przeglądaj archiwum (7-Zip)…", "win.browse-archive", true));
-                    root_box.append(&make_btn("folder-download-symbolic", "Wypakuj tutaj", "win.extract-here", true));
-                } else if entry.content_type.starts_with("video/")
-                    || matches!(
-                        entry.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
-                        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" | "wmv" | "ts"
-                    )
-                {
-                    root_box.append(&make_btn("media-playback-start-symbolic", "Odtwórz wideo", "win.open", true));
-                    root_box.append(&make_btn(
-                        "video-x-generic-symbolic",
-                        "Konwertuj / Kompresuj wideo (GPU/CPU)…",
-                        "win.video-convert",
-                        true,
-                    ));
-                } else if tools::is_audio(&entry.path) {
-                    root_box.append(&make_btn("media-playback-start-symbolic", "Odtwórz", "win.open", true));
-                    root_box.append(&make_btn("audio-x-generic-symbolic", "Edytuj tagi audio…", "win.audio-tags", true));
-                } else if tools::is_pdf(&entry.path) {
-                    root_box.append(&make_btn("document-open-symbolic", "Otwórz PDF", "win.open", true));
-                    root_box.append(&make_btn("application-pdf-symbolic", "Narzędzia PDF…", "win.pdf-tools", true));
-                } else if thumbs::is_image_mime(&entry.content_type) {
-                    root_box.append(&make_btn("image-x-generic-symbolic", "Otwórz obraz", "win.open", true));
-                    if crystalde::is_wallpaper_image(&entry.path) {
-                        root_box.append(&make_btn("preferences-desktop-wallpaper-symbolic", "Ustaw jako tapetę CrystalDE", "win.set-wallpaper", true));
-                    }
-                    root_box.append(&make_btn("applications-graphics-symbolic", "Narzędzia obrazu…", "win.image-tools", false));
-                } else {
-                    root_box.append(&make_btn("document-open-symbolic", "Otwórz", "win.open", true));
-                    root_box.append(&make_btn("accessories-text-editor-symbolic", "Otwórz w edytorze", "win.open-editor", false));
-                }
-                if !entry.is_dir {
-                    root_box.append(&make_btn("application-x-addon-symbolic", "Otwórz za pomocą…", "win.open-with", false));
-                }
-            } else if sel.iter().all(|e| tools::is_pdf(&e.path)) {
-                root_box.append(&make_btn("application-pdf-symbolic", "Scal / Narzędzia PDF…", "win.pdf-tools", true));
-            }
-
-            root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-
-            // 2. Compact 2-column grid for standard operations (zero scrolling!)
-            let grid = gtk4::Grid::builder()
-                .column_spacing(4)
-                .row_spacing(2)
-                .column_homogeneous(true)
-                .build();
-            let items: Vec<(&str, &str, &str)> = vec![
-                ("edit-cut-symbolic", "Wytnij", "win.cut"),
-                ("edit-copy-symbolic", "Kopiuj", "win.copy"),
-                ("edit-find-replace-symbolic", if sel.len() > 1 { "Zmień nazwy…" } else { "Zmień nazwę…" }, "win.rename"),
-                ("user-trash-symbolic", "Do kosza", "win.trash"),
-                ("edit-copy-symbolic", "Kopiuj ścieżkę", "win.copy-path"),
-                ("package-x-generic-symbolic", "Kompresuj…", "win.compress"),
-                ("emblem-ok-symbolic", "Sumy kontrolne…", "win.checksum"),
-            ];
-            for (i, (ic, lbl, act)) in items.into_iter().enumerate() {
-                if act == "win.checksum" && (sel.len() > 1 || one.is_some_and(|e| e.is_dir)) {
-                    continue;
-                }
-                grid.attach(&make_btn(ic, lbl, act, false), (i % 2) as i32, (i / 2) as i32, 1, 1);
-            }
-            root_box.append(&grid);
-
-            if self.current_tab().dual_mode.get() {
-                root_box.append(&make_btn("go-next-symbolic", "Kopiuj do drugiego panelu (F6)", "win.copy-to-other", false));
-                root_box.append(&make_btn("go-jump-symbolic", "Przenieś do drugiego panelu (Shift+F6)", "win.move-to-other", false));
-            }
-
-            // 3. Unified Folder Color + Tag OR File Tags
-            if sel.iter().all(|e| e.is_dir) {
-                root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-                let col_row = gtk4::Box::builder().spacing(4).margin_start(6).margin_end(6).build();
-                col_row.append(&gtk4::Label::builder().label("Kolor / Tag:").css_classes(["dim-label", "caption"]).build());
-                for (key, label, _) in folder_colors::FOLDER_COLORS {
-                    let cb = gtk4::Button::builder()
-                        .tooltip_text(label)
-                        .css_classes(["flat", "ctx-color-dot"])
-                        .build();
-                    // Ikon folder-<kolor> brakuje w wielu motywach, więc rysujemy kropkę.
-                    let hex = match key {
-                        "grey" => "#8e8e93",
-                        "black" => "#48484a",
-                        other => tags::tag_info(other).map_or("#8e8e93", |(_, c)| c),
-                    };
-                    cb.set_child(Some(&color_dot(hex)));
-                    let pop_c = pop.clone();
-                    let win_c = self.win.clone();
-                    let k = key.to_string();
-                    cb.connect_clicked(move |_| {
-                        pop_c.popdown();
-                        gtk4::gio::prelude::ActionGroupExt::activate_action(&win_c, "folder-color", Some(&k.to_variant()));
-                    });
-                    col_row.append(&cb);
-                }
-                let def_b = gtk4::Button::builder()
-                    .icon_name("edit-clear-symbolic")
-                    .tooltip_text("Wyczyść kolor i tag")
-                    .css_classes(["flat", "ctx-color-dot"])
-                    .build();
-                let pop_c = pop.clone();
-                let win_c = self.win.clone();
-                def_b.connect_clicked(move |_| {
-                    pop_c.popdown();
-                    gtk4::gio::prelude::ActionGroupExt::activate_action(&win_c, "folder-color", Some(&"default".to_variant()));
-                });
-                col_row.append(&def_b);
-                root_box.append(&col_row);
-            } else {
-                // 4. Inline macOS Finder Tag dots (files)
-                root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-                let tag_row = gtk4::Box::builder().spacing(6).margin_start(6).margin_end(6).build();
-                tag_row.append(&gtk4::Label::builder().label("Tagi:").css_classes(["dim-label", "caption"]).build());
-                for (key, label, hex) in tags::TAGS {
-                    let tb = gtk4::Button::builder()
-                        .tooltip_text(label)
-                        .css_classes(["flat", "ctx-color-dot"])
-                        .build();
-                    let dot = color_dot(hex);
-                    tb.set_child(Some(&dot));
-                    let pop_c = pop.clone();
-                    let win_c = self.win.clone();
-                    let k = key.to_string();
-                    tb.connect_clicked(move |_| {
-                        pop_c.popdown();
-                        gtk4::gio::prelude::ActionGroupExt::activate_action(&win_c, "file-tag", Some(&k.to_variant()));
-                    });
-                    tag_row.append(&tb);
-                }
-                let clr_b = gtk4::Button::builder()
-                    .icon_name("edit-clear-symbolic")
-                    .tooltip_text("Wyczyść tagi")
-                    .css_classes(["flat", "ctx-color-dot"])
-                    .build();
-                let pop_c = pop.clone();
-                let win_c = self.win.clone();
-                clr_b.connect_clicked(move |_| {
-                    pop_c.popdown();
-                    gtk4::gio::prelude::ActionGroupExt::activate_action(&win_c, "file-tag-clear", None);
-                });
-                tag_row.append(&clr_b);
-                root_box.append(&tag_row);
-            }
-            root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-            root_box.append(&make_btn("dialog-information-symbolic", "Właściwości…", "win.properties", false));
-        } else {
-            root_box.append(&make_btn("folder-new-symbolic", "Nowy folder…", "win.new-folder", true));
-            root_box.append(&make_btn("document-new-symbolic", "Nowy plik…", "win.new-file", true));
+        if sel.is_empty() {
+            item(&menu, "folder-new-symbolic", "Nowy folder…", "Ctrl+Shift+N", "new-folder");
+            item(&menu, "document-new-symbolic", "Nowy plik…", "", "new-file");
             if self.clipboard.borrow().is_some() {
-                root_box.append(&make_btn("edit-paste-symbolic", "Wklej", "win.paste", false));
+                item(&menu, "edit-paste-symbolic", "Wklej", "Ctrl+V", "paste");
             }
-            root_box.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
-            root_box.append(&make_btn("utilities-terminal-symbolic", "Otwórz w terminalu (crystal-term)", "win.crystal-terminal", false));
-            root_box.append(&make_btn("bookmark-new-symbolic", "Dodaj/usuń zakładkę (Ctrl+D)", "win.bookmark-toggle", false));
-            root_box.append(&make_btn("view-refresh-symbolic", "Odśwież (F5)", "win.refresh", false));
-            root_box.append(&make_btn("dialog-information-symbolic", "Właściwości folderu…", "win.properties", false));
+            menu.separator();
+            item(&menu, "utilities-terminal-symbolic", "Otwórz w terminalu", "", "crystal-terminal");
+            item(&menu, "bookmark-new-symbolic", "Dodaj/usuń zakładkę", "Ctrl+D", "bookmark-toggle");
+            item(&menu, "view-refresh-symbolic", "Odśwież", "F5", "refresh");
+            menu.separator();
+            item(&menu, "dialog-information-symbolic", "Właściwości folderu", "", "properties");
+            menu.popup_at(x, y);
+            return;
         }
 
-        pop.set_child(Some(&root_box));
-        pop.connect_closed(move |p| {
-            let p = p.clone();
-            glib::idle_add_local_once(move || p.unparent());
-        });
-        pop.popup();
+        // Akcje właściwe dla rodzaju: najważniejsze na wierzchu.
+        if let Some(entry) = one {
+            let ext = entry.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let video = entry.content_type.starts_with("video/")
+                || matches!(ext.as_str(), "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "flv" | "wmv" | "ts");
+            if entry.is_dir {
+                item(&menu, "folder-open-symbolic", "Otwórz", "Enter", "open");
+                item(&menu, "tab-new-symbolic", "Otwórz w nowej karcie", "", "open-new-tab");
+                item(&menu, "utilities-terminal-symbolic", "Otwórz w terminalu", "", "crystal-terminal");
+            } else if tools::is_jar(&entry.path) {
+                item(&menu, "application-x-executable-symbolic", "Uruchom w Javie", "", "run-jar");
+            } else if tools::is_archive(&entry.path) {
+                item(&menu, "package-x-generic-symbolic", "Przeglądaj archiwum", "", "browse-archive");
+                item(&menu, "folder-download-symbolic", "Wypakuj tutaj", "", "extract-here");
+            } else if video {
+                item(&menu, "media-playback-start-symbolic", "Odtwórz", "Enter", "open");
+                item(&menu, "video-x-generic-symbolic", "Konwertuj wideo…", "", "video-convert");
+            } else if tools::is_audio(&entry.path) {
+                item(&menu, "media-playback-start-symbolic", "Odtwórz", "Enter", "open");
+                item(&menu, "audio-x-generic-symbolic", "Edytuj tagi audio…", "", "audio-tags");
+            } else if tools::is_pdf(&entry.path) {
+                item(&menu, "document-open-symbolic", "Otwórz", "Enter", "open");
+                item(&menu, "application-pdf-symbolic", "Narzędzia PDF…", "", "pdf-tools");
+            } else if thumbs::is_image_mime(&entry.content_type) {
+                item(&menu, "image-x-generic-symbolic", "Otwórz", "Enter", "open");
+                if crystalde::is_wallpaper_image(&entry.path) {
+                    item(&menu, "preferences-desktop-wallpaper-symbolic", "Ustaw jako tapetę", "", "set-wallpaper");
+                }
+                item(&menu, "applications-graphics-symbolic", "Narzędzia obrazu…", "", "image-tools");
+            } else {
+                item(&menu, "document-open-symbolic", "Otwórz", "Enter", "open");
+                item(&menu, "accessories-text-editor-symbolic", "Otwórz w edytorze", "", "open-editor");
+            }
+            if !entry.is_dir {
+                let aw = self.clone();
+                menu.item("view-reveal-symbolic", "Szybki podgląd", "Spacja", move || aw.toggle_quicklook());
+                item(&menu, "application-x-addon-symbolic", "Otwórz za pomocą…", "", "open-with");
+            }
+        } else if sel.iter().all(|e| tools::is_pdf(&e.path)) {
+            item(&menu, "application-pdf-symbolic", "Scal / narzędzia PDF…", "", "pdf-tools");
+        }
+        menu.separator();
 
-        let pop_anim = pop.clone();
-        let target = adw::CallbackAnimationTarget::new(move |val| {
-            pop_anim.set_opacity(val);
+        menu.tiles(vec![
+            ("edit-cut-symbolic", "Wytnij", Box::new(self.act("cut"))),
+            ("edit-copy-symbolic", "Kopiuj", Box::new(self.act("copy"))),
+            ("edit-find-replace-symbolic", "Nazwa", Box::new(self.act("rename"))),
+            ("user-trash-symbolic", "Kosz", Box::new(self.act("trash"))),
+        ]);
+
+        if self.current_tab().dual_mode.get() {
+            item(&menu, "go-next-symbolic", "Kopiuj do drugiego panelu", "F5", "copy-to-other");
+            item(&menu, "go-jump-symbolic", "Przenieś do drugiego panelu", "F6", "move-to-other");
+        }
+        menu.submenu("view-more-symbolic", "Więcej", |more| {
+            item(more, "edit-copy-symbolic", "Kopiuj ścieżkę", "", "copy-path");
+            item(more, "package-x-generic-symbolic", "Kompresuj…", "", "compress");
+            if one.is_some_and(|e| !e.is_dir) {
+                item(more, "emblem-ok-symbolic", "Sumy kontrolne…", "", "checksum");
+            }
+            if one.is_some_and(|e| e.is_dir) {
+                item(more, "bookmark-new-symbolic", "Dodaj/usuń zakładkę", "Ctrl+D", "bookmark-toggle");
+            }
         });
-        let anim = adw::TimedAnimation::new(&pop, 0.0, 1.0, 160, target);
-        anim.set_easing(adw::Easing::EaseOutCubic);
-        anim.play();
+        menu.separator();
+
+        // Folder dostaje kolor (i tag), plik tag.
+        let folders = sel.iter().all(|e| e.is_dir);
+        let colors: Vec<(&str, &str)> = if folders {
+            folder_colors::FOLDER_COLORS.iter().map(|(k, l, _)| (*k, *l)).collect()
+        } else {
+            tags::TAGS.iter().map(|(k, l, _)| (*k, *l)).collect()
+        };
+        let win = self.win.clone();
+        menu.colors(&colors, move |key| {
+            let action = if folders { "folder-color" } else { "file-tag" };
+            gio::prelude::ActionGroupExt::activate_action(&win, action, Some(&key.to_variant()));
+        });
+        let win = self.win.clone();
+        menu.item("edit-clear-symbolic", if folders { "Wyczyść kolor" } else { "Wyczyść tagi" }, "", move || {
+            if folders {
+                gio::prelude::ActionGroupExt::activate_action(&win, "folder-color", Some(&"default".to_variant()));
+            } else {
+                gio::prelude::ActionGroupExt::activate_action(&win, "file-tag-clear", None);
+            }
+        });
+        menu.separator();
+        item(&menu, "dialog-information-symbolic", "Właściwości", "", "properties");
+        menu.popup_at(x, y);
     }
 
     fn clip_copy(&self, is_cut: bool) {
@@ -2661,7 +2571,7 @@ impl AppWindow {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("folder");
-            let dlg = adw::AlertDialog::builder()
+            let dlg = AlertDialog::builder()
                 .heading("Nie można skopiować folderu")
                 .body(&format!(
                     "Folder „{name}” nie może zostać skopiowany ani przeniesiony do samego siebie."
@@ -2700,7 +2610,7 @@ impl AppWindow {
                     conflicts.len()
                 )
             };
-            let dlg = adw::AlertDialog::builder()
+            let dlg = AlertDialog::builder()
                 .heading("Konflikt plików")
                 .body(&body)
                 .build();
@@ -2708,7 +2618,7 @@ impl AppWindow {
             dlg.add_response("skip", "Pomiń");
             dlg.add_response("rename", "Zmień nazwę");
             dlg.add_response("overwrite", "Zastąp");
-            dlg.set_response_appearance("overwrite", adw::ResponseAppearance::Destructive);
+            dlg.set_response_appearance("overwrite", ResponseAppearance::Destructive);
             dlg.set_default_response(Some("rename"));
             dlg.set_close_response("cancel");
             let aw = self.clone();
@@ -2737,11 +2647,15 @@ impl AppWindow {
     ) {
         let cancel = Arc::new(AtomicBool::new(false));
         *self.transfer_cancel.borrow_mut() = Some(cancel.clone());
+        let pause = Arc::new(AtomicBool::new(false));
+        *self.transfer_pause.borrow_mut() = Some(pause.clone());
 
         let verb = if is_move { "Przenoszenie" } else { "Kopiowanie" };
-        self.progress_lbl.set_text(&format!("{verb}…"));
-        self.progress_bar.set_fraction(0.0);
-        self.progress_rev.set_reveal_child(true);
+        let target = dest_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
+        let title = format!("{verb} do: {target}");
+        self.pause_btn.set_active(false);
+        self.ops.set(&title, "Przygotowanie…", 0.0);
+        self.ops.set_visible(true);
 
         let latest_progress: Arc<Mutex<Option<fileops::ProgressInfo>>> =
             Arc::new(Mutex::new(None));
@@ -2750,11 +2664,19 @@ impl AppWindow {
         let lp_poll = latest_progress.clone();
         let fin_poll = finished.clone();
         let aw_poll = Rc::downgrade(self);
-        let verb_s = verb.to_string();
-        glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+        let pause_poll = pause.clone();
+        // Czas liczony bez pauz, żeby prędkość nie spadała po wznowieniu.
+        let mut active = 0.0_f64;
+        let mut last = std::time::Instant::now();
+        glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
             let Some(aw) = aw_poll.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            let now = std::time::Instant::now();
+            if !pause_poll.load(Ordering::Relaxed) {
+                active += (now - last).as_secs_f64();
+            }
+            last = now;
             if let Ok(mut guard) = lp_poll.lock() {
                 if let Some(info) = guard.take() {
                     let frac = if info.total_bytes > 0 {
@@ -2764,17 +2686,26 @@ impl AppWindow {
                     } else {
                         0.0
                     };
-                    aw.progress_bar.set_fraction(frac);
-                    aw.progress_lbl.set_text(&format!(
-                        "{verb_s}: {} ({}/{})",
+                    let mut status = format!("{:.0}%", frac * 100.0);
+                    if active > 0.5 && info.done_bytes > 0 {
+                        let speed = info.done_bytes as f64 / active;
+                        let left = (info.total_bytes.saturating_sub(info.done_bytes) as f64 / speed).ceil() as u64;
+                        status = format!("{status} · {}/s · {}", scanner::human_size(speed as u64), eta(left));
+                    }
+                    if pause_poll.load(Ordering::Relaxed) {
+                        status = format!("Wstrzymano · {:.0}%", frac * 100.0);
+                    }
+                    let name = format!(
+                        "{title} · {} ({}/{})",
                         info.name,
                         (info.done_files + 1).min(info.total_files),
                         info.total_files
-                    ));
+                    );
+                    aw.ops.set(&name, &status, frac);
                 }
             }
             if fin_poll.load(Ordering::Relaxed) {
-                aw.progress_rev.set_reveal_child(false);
+                aw.ops.set_visible(false);
                 glib::ControlFlow::Break
             } else {
                 glib::ControlFlow::Continue
@@ -2788,6 +2719,7 @@ impl AppWindow {
         let sources_cmp = sources.clone();
         glib::MainContext::default().spawn_local(async move {
             let Ok(res) = gio::spawn_blocking(move || {
+                fileops::set_pause_flag(Some(pause));
                 let r = fileops::transfer_sync_with_options(
                     &sources,
                     &dest_dir,
@@ -2800,19 +2732,20 @@ impl AppWindow {
                         }
                     },
                 );
+                fileops::set_pause_flag(None);
                 fin_bg.store(true, Ordering::Relaxed);
                 r
             })
             .await
             else {
                 if let Some(aw) = aw_weak.upgrade() {
-                    aw.progress_rev.set_reveal_child(false);
+                    aw.ops.set_visible(false);
                     *aw.transfer_cancel.borrow_mut() = None;
                 }
                 return;
             };
             let Some(aw) = aw_weak.upgrade() else { return };
-            aw.progress_rev.set_reveal_child(false);
+            aw.ops.set_visible(false);
             *aw.transfer_cancel.borrow_mut() = None;
 
             if !res.moved.is_empty() {
@@ -2899,13 +2832,13 @@ impl AppWindow {
         if paths.is_empty() {
             return;
         }
-        let dlg = adw::AlertDialog::builder()
+        let dlg = AlertDialog::builder()
             .heading(&format!("Trwale usunąć {} elem.?", paths.len()))
             .body("Tej operacji nie można cofnąć (pliki ominą Kosz).")
             .build();
         dlg.add_response("cancel", "Anuluj");
         dlg.add_response("delete", "Usuń trwale");
-        dlg.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dlg.set_response_appearance("delete", ResponseAppearance::Destructive);
         dlg.set_default_response(Some("cancel"));
 
         let aw = self.clone();
@@ -3167,7 +3100,7 @@ impl AppWindow {
         if !loc.is_dir() {
             return;
         }
-        let dlg = adw::AlertDialog::builder().heading("Nowy folder").build();
+        let dlg = AlertDialog::builder().heading("Nowy folder").build();
         let entry = gtk4::Entry::builder()
             .placeholder_text("Nazwa folderu")
             .activates_default(true)
@@ -3175,7 +3108,7 @@ impl AppWindow {
         dlg.set_extra_child(Some(&entry));
         dlg.add_response("cancel", "Anuluj");
         dlg.add_response("create", "Utwórz");
-        dlg.set_response_appearance("create", adw::ResponseAppearance::Suggested);
+        dlg.set_response_appearance("create", ResponseAppearance::Suggested);
         dlg.set_default_response(Some("create"));
 
         let aw = self.clone();
@@ -3206,7 +3139,7 @@ impl AppWindow {
         if !loc.is_dir() {
             return;
         }
-        let dlg = adw::AlertDialog::builder().heading("Nowy plik").build();
+        let dlg = AlertDialog::builder().heading("Nowy plik").build();
         let entry = gtk4::Entry::builder()
             .placeholder_text("np. notatka.txt")
             .activates_default(true)
@@ -3214,7 +3147,7 @@ impl AppWindow {
         dlg.set_extra_child(Some(&entry));
         dlg.add_response("cancel", "Anuluj");
         dlg.add_response("create", "Utwórz");
-        dlg.set_response_appearance("create", adw::ResponseAppearance::Suggested);
+        dlg.set_response_appearance("create", ResponseAppearance::Suggested);
         dlg.set_default_response(Some("create"));
 
         let aw = self.clone();
@@ -3248,7 +3181,7 @@ impl AppWindow {
             return;
         }
         let Some(target) = sel.into_iter().next() else { return };
-        let dlg = adw::AlertDialog::builder().heading("Zmień nazwę").build();
+        let dlg = AlertDialog::builder().heading("Zmień nazwę").build();
         let entry = gtk4::Entry::builder()
             .text(&target.name)
             .activates_default(true)
@@ -3256,7 +3189,7 @@ impl AppWindow {
         dlg.set_extra_child(Some(&entry));
         dlg.add_response("cancel", "Anuluj");
         dlg.add_response("ok", "Zmień");
-        dlg.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+        dlg.set_response_appearance("ok", ResponseAppearance::Suggested);
         dlg.set_default_response(Some("ok"));
 
         let aw = self.clone();

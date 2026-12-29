@@ -2,13 +2,12 @@
 pkgname=lfiles
 pkgver=2.1.0
 pkgrel=1
-pkgdesc="GTK4 / Libadwaita file manager for CrystalDE (fork of Odysseus)"
+pkgdesc="GTK4 file manager for CrystalDE (fork of Odysseus)"
 arch=('any')
 url="https://github.com/ToFpon/Odysseus"
 license=('GPL-3.0-or-later')
 depends=(
   'gtk4'
-  'libadwaita'
 )
 makedepends=(
   'cargo'

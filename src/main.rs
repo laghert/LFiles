@@ -15,7 +15,6 @@ mod ui;
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use libadwaita as adw;
 use std::cell::RefCell;
 use std::env;
 use std::rc::Rc;
@@ -82,7 +81,7 @@ fn main() -> glib::ExitCode {
         flags |= gio::ApplicationFlags::NON_UNIQUE;
     }
 
-    let app = adw::Application::builder()
+    let app = gtk4::Application::builder()
         .application_id(ui::window::APP_ID)
         .flags(flags)
         .build();

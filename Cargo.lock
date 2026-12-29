@@ -630,7 +630,6 @@ version = "2.1.0"
 dependencies = [
  "calcite",
  "gtk4",
- "libadwaita",
  "serde",
  "serde_json",
  "toml 0.8.23",

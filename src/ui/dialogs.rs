@@ -4,22 +4,22 @@ use crate::tools::{self, AudioTags};
 use gtk4::gio;
 use gtk4::glib;
 use gtk4::prelude::*;
-use libadwaita as adw;
-use libadwaita::prelude::*;
+use calcite::dialog::{AlertDialog, Dialog, ResponseAppearance, ToolbarView};
+use calcite::form::{ActionRow, ComboRow, EntryRow, SpinRow, SwitchRow};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-pub fn show_checksum_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) {
-    let win = adw::Dialog::builder()
+pub fn show_checksum_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntry) {
+    let win = Dialog::builder()
                 .title(&format!("Sumy kontrolne — {}", entry.name))
         .content_width(580)
         .content_height(380)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let vbox = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -35,8 +35,8 @@ pub fn show_checksum_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) 
         .selection_mode(gtk4::SelectionMode::None)
         .build();
 
-    let make_row = |title: &str| -> adw::ActionRow {
-        let r = adw::ActionRow::builder()
+    let make_row = |title: &str| -> ActionRow {
+        let r = ActionRow::builder()
             .title(title)
             .subtitle("Obliczanie…")
             .subtitle_selectable(true)
@@ -56,14 +56,14 @@ pub fn show_checksum_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) 
         .css_classes(["boxed-list"])
         .selection_mode(gtk4::SelectionMode::None)
         .build();
-    let cmp_entry = adw::EntryRow::builder().title("Porównaj z oczekiwaną sumą").build();
-    let cmp_status = adw::ActionRow::builder().title("Wynik porównania").subtitle("Wklej hash powyżej").build();
+    let cmp_entry = EntryRow::builder().title("Porównaj z oczekiwaną sumą").build();
+    let cmp_status = ActionRow::builder().title("Wynik porównania").subtitle("Wklej hash powyżej").build();
     cmp_group.append(&cmp_entry);
     cmp_group.append(&cmp_status);
     vbox.append(&cmp_group);
 
     tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 
     let path = entry.path.clone();
@@ -106,19 +106,19 @@ pub fn show_checksum_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) 
 }
 
 pub fn show_batch_rename_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     entries: Vec<FileEntry>,
     on_done: impl Fn() + 'static,
 ) {
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
                 .title(&format!("Masowa zmiana nazw ({} elem.)", entries.len()))
         .content_width(600)
         .content_height(460)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    let hb = adw::HeaderBar::new();
+    let hb = gtk4::HeaderBar::new();
     let apply_btn = gtk4::Button::builder()
         .label("Zmień nazwy")
         .css_classes(["suggested-action"])
@@ -139,10 +139,10 @@ pub fn show_batch_rename_dialog(
         .css_classes(["boxed-list"])
         .selection_mode(gtk4::SelectionMode::None)
         .build();
-    let find_row = adw::EntryRow::builder().title("Znajdź tekst").build();
-    let repl_row = adw::EntryRow::builder().title("Zamień na").build();
-    let prefix_row = adw::EntryRow::builder().title("Prefiks (opcjonalnie)").build();
-    let num_row = adw::SwitchRow::builder().title("Dodaj numerację (001, 002…)").active(false).build();
+    let find_row = EntryRow::builder().title("Znajdź tekst").build();
+    let repl_row = EntryRow::builder().title("Zamień na").build();
+    let prefix_row = EntryRow::builder().title("Prefiks (opcjonalnie)").build();
+    let num_row = SwitchRow::builder().title("Dodaj numerację (001, 002…)").active(false).build();
     controls.append(&find_row);
     controls.append(&repl_row);
     controls.append(&prefix_row);
@@ -160,7 +160,7 @@ pub fn show_batch_rename_dialog(
     vbox.append(&sw);
 
     tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
 
     let compute_names = {
         let entries = entries.clone();
@@ -202,7 +202,7 @@ pub fn show_batch_rename_dialog(
             }
             for (old_p, new_n) in compute_names() {
                 let old_n = old_p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                let row = adw::ActionRow::builder()
+                let row = ActionRow::builder()
                     .title(old_n)
                     .subtitle(&format!("→  {new_n}"))
                     .build();
@@ -259,7 +259,7 @@ pub fn extract_with_prompt(
         match result {
             Ok(()) => on_done(),
             Err(e) if e == tools::NEEDS_PASSWORD => {
-                let dialog = adw::AlertDialog::builder()
+                let dialog = AlertDialog::builder()
                     .heading(if password.is_some() { "Złe hasło" } else { "Archiwum jest zaszyfrowane" })
                     .body("Podaj hasło do archiwum.")
                     .build();
@@ -270,7 +270,7 @@ pub fn extract_with_prompt(
                 dialog.set_extra_child(Some(&entry));
                 dialog.add_response("cancel", "Anuluj");
                 dialog.add_response("ok", "Rozpakuj");
-                dialog.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+                dialog.set_response_appearance("ok", ResponseAppearance::Suggested);
                 dialog.set_default_response(Some("ok"));
                 let target = parent.clone();
                 dialog.connect_response(None, move |_, response| {
@@ -290,7 +290,7 @@ pub fn extract_with_prompt(
                 dialog.present(Some(&parent));
             }
             Err(e) => {
-                let dialog = adw::AlertDialog::builder()
+                let dialog = AlertDialog::builder()
                     .heading("Nie udało się rozpakować")
                     .body(e)
                     .build();
@@ -302,11 +302,11 @@ pub fn extract_with_prompt(
 }
 
 pub fn show_archive_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     archive_path: &Path,
     on_done: impl Fn() + 'static,
 ) {
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
                 .title(&format!(
             "Archiwum — {}",
             archive_path.file_name().and_then(|n| n.to_str()).unwrap_or("")
@@ -315,9 +315,9 @@ pub fn show_archive_dialog(
         .content_height(480)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    let hb = adw::HeaderBar::new();
+    let hb = gtk4::HeaderBar::new();
     let extract_sel_btn = gtk4::Button::builder()
         .label("Wypakuj zaznaczone")
         .sensitive(false)
@@ -357,7 +357,7 @@ pub fn show_archive_dialog(
     let sw = gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build();
     vbox.append(&sw);
     tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 
     let all_items: Rc<std::cell::RefCell<Vec<tools::ArchiveEntry>>> =
@@ -378,7 +378,7 @@ pub fn show_archive_dialog(
                 .filter(|x| f.is_empty() || x.path.to_ascii_lowercase().contains(&f))
                 .take(600)
             {
-                let row = adw::ActionRow::builder()
+                let row = ActionRow::builder()
                     .title(&it.path)
                     .subtitle(if it.is_dir {
                         "Folder".to_string()
@@ -483,7 +483,7 @@ pub fn show_archive_dialog(
 }
 
 pub fn show_compress_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     sources: Vec<PathBuf>,
     dest_dir: PathBuf,
     on_done: impl Fn() + 'static,
@@ -494,7 +494,7 @@ pub fn show_compress_dialog(
         .and_then(|s| s.to_str())
         .unwrap_or("archiwum");
 
-    let dlg = adw::AlertDialog::builder()
+    let dlg = AlertDialog::builder()
         .heading("Utwórz archiwum")
         .build();
     let box_c = gtk4::Box::builder()
@@ -515,7 +515,7 @@ pub fn show_compress_dialog(
     dlg.set_extra_child(Some(&box_c));
     dlg.add_response("cancel", "Anuluj");
     dlg.add_response("ok", "Kompresuj");
-    dlg.set_response_appearance("ok", adw::ResponseAppearance::Suggested);
+    dlg.set_response_appearance("ok", ResponseAppearance::Suggested);
     dlg.set_default_response(Some("ok"));
 
     let on_done = Rc::new(on_done);
@@ -542,8 +542,8 @@ pub fn show_compress_dialog(
     dlg.present(Some(parent));
 }
 
-pub fn show_audio_tags_dialog(parent: &adw::ApplicationWindow, path: &Path) {
-    let win = adw::Dialog::builder()
+pub fn show_audio_tags_dialog(parent: &gtk4::ApplicationWindow, path: &Path) {
+    let win = Dialog::builder()
                 .title(&format!(
             "Tagi audio — {}",
             path.file_name().and_then(|n| n.to_str()).unwrap_or("")
@@ -552,9 +552,9 @@ pub fn show_audio_tags_dialog(parent: &adw::ApplicationWindow, path: &Path) {
         .content_height(320)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    let hb = adw::HeaderBar::new();
+    let hb = gtk4::HeaderBar::new();
     let save_btn = gtk4::Button::builder()
         .label("Zapisz")
         .css_classes(["suggested-action"])
@@ -572,15 +572,15 @@ pub fn show_audio_tags_dialog(parent: &adw::ApplicationWindow, path: &Path) {
         .build();
 
     let cur = tools::read_audio_tags(path);
-    let r_title = adw::EntryRow::builder().title("Tytuł").text(&cur.title).build();
-    let r_artist = adw::EntryRow::builder().title("Wykonawca").text(&cur.artist).build();
-    let r_album = adw::EntryRow::builder().title("Album").text(&cur.album).build();
-    let r_date = adw::EntryRow::builder().title("Rok / Data").text(&cur.date).build();
+    let r_title = EntryRow::builder().title("Tytuł").text(&cur.title).build();
+    let r_artist = EntryRow::builder().title("Wykonawca").text(&cur.artist).build();
+    let r_album = EntryRow::builder().title("Album").text(&cur.album).build();
+    let r_date = EntryRow::builder().title("Rok / Data").text(&cur.date).build();
     for r in [&r_title, &r_artist, &r_album, &r_date] {
         list.append(r);
     }
     tv.set_content(Some(&list));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
 
     let p = path.to_path_buf();
     let win_c = win.clone();
@@ -602,16 +602,16 @@ pub fn show_audio_tags_dialog(parent: &adw::ApplicationWindow, path: &Path) {
     win.present(Some(parent));
 }
 
-pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) {
-    let win = adw::Dialog::builder()
+pub fn show_properties_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntry) {
+    let win = Dialog::builder()
         .title(&format!("Właściwości — {}", entry.name))
         .content_width(540)
         .content_height(620)
         .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let outer = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -716,8 +716,8 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
         .selection_mode(gtk4::SelectionMode::None)
         .build();
 
-    let add_row = |k: &str, v: &str| -> adw::ActionRow {
-        let r = adw::ActionRow::builder()
+    let add_row = |k: &str, v: &str| -> ActionRow {
+        let r = ActionRow::builder()
             .title(k)
             .subtitle(v)
             .subtitle_selectable(true)
@@ -747,8 +747,9 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
         let row_c = contents_row.clone();
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancel_close = cancel.clone();
-        win.connect_closed(move |_| {
+        win.connect_close_request(move |_| {
             cancel_close.store(true, std::sync::atomic::Ordering::Relaxed);
+            glib::Propagation::Proceed
         });
         let (tx, rx) = std::sync::mpsc::channel::<(usize, u64, bool)>();
         let c_bg = cancel.clone();
@@ -854,16 +855,16 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
                     stat_dur.set_text(&info.duration_str);
                 }
                 if !info.format_name.is_empty() {
-                    list_c.append(&adw::ActionRow::builder().title("Kontener").subtitle(&info.format_name).subtitle_selectable(true).build());
+                    list_c.append(&ActionRow::builder().title("Kontener").subtitle(&info.format_name).subtitle_selectable(true).build());
                 }
                 if info.bitrate_kbps > 0 {
-                    list_c.append(&adw::ActionRow::builder().title("Bitrate całkowity").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
+                    list_c.append(&ActionRow::builder().title("Bitrate całkowity").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
                 }
                 if !info.v_profile.is_empty() || !info.pix_fmt.is_empty() {
-                    list_c.append(&adw::ActionRow::builder().title("Profil / Przestrzeń barw").subtitle(&format!("{} · {}", info.v_profile, info.pix_fmt)).build());
+                    list_c.append(&ActionRow::builder().title("Profil / Przestrzeń barw").subtitle(&format!("{} · {}", info.v_profile, info.pix_fmt)).build());
                 }
                 if !info.a_codec.is_empty() {
-                    list_c.append(&adw::ActionRow::builder().title("Strumień audio").subtitle(&format!("{} · {} ch · {}", info.a_codec.to_ascii_uppercase(), info.a_channels, info.a_sample_rate)).build());
+                    list_c.append(&ActionRow::builder().title("Strumień audio").subtitle(&format!("{} · {} ch · {}", info.a_codec.to_ascii_uppercase(), info.a_channels, info.a_sample_rate)).build());
                 }
             }
         });
@@ -901,17 +902,17 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
                     stat_sr.set_text(&info.a_sample_rate);
                 }
                 if info.bitrate_kbps > 0 {
-                    list_c.append(&adw::ActionRow::builder().title("Bitrate").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
+                    list_c.append(&ActionRow::builder().title("Bitrate").subtitle(&format!("{} kbps", info.bitrate_kbps)).build());
                 }
             }
             if !tags.title.is_empty() {
-                list_c.append(&adw::ActionRow::builder().title("Tytuł utworu").subtitle(&tags.title).subtitle_selectable(true).build());
+                list_c.append(&ActionRow::builder().title("Tytuł utworu").subtitle(&tags.title).subtitle_selectable(true).build());
             }
             if !tags.artist.is_empty() {
-                list_c.append(&adw::ActionRow::builder().title("Artysta").subtitle(&tags.artist).subtitle_selectable(true).build());
+                list_c.append(&ActionRow::builder().title("Artysta").subtitle(&tags.artist).subtitle_selectable(true).build());
             }
             if !tags.album.is_empty() {
-                list_c.append(&adw::ActionRow::builder().title("Album").subtitle(&tags.album).subtitle_selectable(true).build());
+                list_c.append(&ActionRow::builder().title("Album").subtitle(&tags.album).subtitle_selectable(true).build());
             }
         });
     } else if is_pdf {
@@ -941,7 +942,7 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
                 } else if k == "Wersja PDF" {
                     stat_ver.set_text(&v);
                 }
-                list_c.append(&adw::ActionRow::builder().title(&k).subtitle(&v).subtitle_selectable(true).build());
+                list_c.append(&ActionRow::builder().title(&k).subtitle(&v).subtitle_selectable(true).build());
             }
         });
     } else if is_archive {
@@ -960,7 +961,7 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
             stat_unpacked.set_text(&human_size(unpacked));
             if unpacked > 0 && raw_size > 0 {
                 let ratio = (raw_size as f64 / unpacked as f64) * 100.0;
-                list_c.append(&adw::ActionRow::builder().title("Stopień kompresji").subtitle(&format!("{ratio:.1}% oryginalnego rozmiaru")).build());
+                list_c.append(&ActionRow::builder().title("Stopień kompresji").subtitle(&format!("{ratio:.1}% oryginalnego rozmiaru")).build());
             }
         });
     } else if !entry.is_dir && entry.size <= 2 * 1024 * 1024 && (entry.content_type.starts_with("text/") || matches!(ext.as_str(), "rs" | "py" | "js" | "ts" | "toml" | "json" | "md" | "sh" | "css" | "html" | "txt" | "yml" | "yaml")) {
@@ -976,7 +977,7 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
         let mode = meta.permissions().mode() & 0o777;
         add_row("Uprawnienia", &format!("{mode:04o}"));
         if !entry.is_dir {
-            let exec_row = adw::SwitchRow::builder()
+            let exec_row = SwitchRow::builder()
                 .title("Zezwalaj na wykonywanie pliku jako programu")
                 .active((mode & 0o100) != 0)
                 .build();
@@ -997,20 +998,20 @@ pub fn show_properties_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry
 
     outer.append(&list);
     tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&outer).vexpand(true).build()));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 }
 
-pub fn show_multi_properties_dialog(parent: &adw::ApplicationWindow, entries: Vec<FileEntry>) {
-    let win = adw::Dialog::builder()
+pub fn show_multi_properties_dialog(parent: &gtk4::ApplicationWindow, entries: Vec<FileEntry>) {
+    let win = Dialog::builder()
                 .title(&format!("Właściwości — {} elementów", entries.len()))
         .content_width(480)
         .content_height(360)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
     let list = gtk4::ListBox::builder()
         .css_classes(["boxed-list"])
         .selection_mode(gtk4::SelectionMode::None)
@@ -1020,8 +1021,8 @@ pub fn show_multi_properties_dialog(parent: &adw::ApplicationWindow, entries: Ve
         .margin_end(16)
         .build();
 
-    let add_row = |k: &str, v: &str| -> adw::ActionRow {
-        let r = adw::ActionRow::builder()
+    let add_row = |k: &str, v: &str| -> ActionRow {
+        let r = ActionRow::builder()
             .title(k)
             .subtitle(v)
             .subtitle_selectable(true)
@@ -1046,8 +1047,9 @@ pub fn show_multi_properties_dialog(parent: &adw::ApplicationWindow, entries: Ve
     let sr = size_row.clone();
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_close = cancel.clone();
-    win.connect_closed(move |_| {
+    win.connect_close_request(move |_| {
         cancel_close.store(true, std::sync::atomic::Ordering::Relaxed);
+        glib::Propagation::Proceed
     });
     let (tx, rx) = std::sync::mpsc::channel::<(usize, u64, bool)>();
     let c_bg = cancel.clone();
@@ -1118,15 +1120,15 @@ pub fn show_multi_properties_dialog(parent: &adw::ApplicationWindow, entries: Ve
     });
 
     tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build()));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 }
 
 pub fn show_connect_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     on_connect: impl Fn(String) + 'static,
 ) {
-    let dlg = adw::AlertDialog::builder()
+    let dlg = AlertDialog::builder()
         .heading("Połącz z serwerem")
         .body("Wpisz adres zasobu sieciowego (np. smb://serwer/udzial, sftp://user@host, ftp://host)")
         .build();
@@ -1137,7 +1139,7 @@ pub fn show_connect_dialog(
     dlg.set_extra_child(Some(&entry));
     dlg.add_response("cancel", "Anuluj");
     dlg.add_response("connect", "Połącz");
-    dlg.set_response_appearance("connect", adw::ResponseAppearance::Suggested);
+    dlg.set_response_appearance("connect", ResponseAppearance::Suggested);
     dlg.set_default_response(Some("connect"));
 
     dlg.connect_response(None, move |_, resp| {
@@ -1152,19 +1154,19 @@ pub fn show_connect_dialog(
 }
 
 pub fn show_pdf_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     pdfs: Vec<PathBuf>,
     on_done: impl Fn() + 'static,
 ) {
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
                 .title("Narzędzia PDF")
         .content_width(440)
         .content_height(280)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
     let list = gtk4::ListBox::builder()
         .css_classes(["boxed-list"])
         .selection_mode(gtk4::SelectionMode::None)
@@ -1177,7 +1179,7 @@ pub fn show_pdf_dialog(
     let on_done = Rc::new(on_done);
 
     if let Some(first) = pdfs.first().cloned() {
-        let r_comp = adw::ActionRow::builder()
+        let r_comp = ActionRow::builder()
             .title("Kompresuj PDF (ebook)")
             .subtitle("Zapisz lżejszą kopię przez Ghostscript")
             .activatable(true)
@@ -1200,7 +1202,7 @@ pub fn show_pdf_dialog(
         });
         list.append(&r_comp);
 
-        let r_img = adw::ActionRow::builder()
+        let r_img = ActionRow::builder()
             .title("Eksportuj strony do PNG")
             .subtitle("Zapisz każdą stronę jako obraz PNG (pdftoppm)")
             .activatable(true)
@@ -1225,7 +1227,7 @@ pub fn show_pdf_dialog(
     }
 
     if pdfs.len() >= 2 {
-        let r_merge = adw::ActionRow::builder()
+        let r_merge = ActionRow::builder()
             .title(&format!("Scal {} plików PDF w jeden", pdfs.len()))
             .subtitle("Połącz zaznaczone PDF-y w jeden dokument")
             .activatable(true)
@@ -1249,16 +1251,16 @@ pub fn show_pdf_dialog(
     }
 
     tv.set_content(Some(&list));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 }
 
 pub fn show_image_tools_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     image_path: &Path,
     on_done: impl Fn() + 'static,
 ) {
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
                 .title(&format!(
             "Narzędzia obrazu — {}",
             image_path.file_name().and_then(|n| n.to_str()).unwrap_or("")
@@ -1267,9 +1269,9 @@ pub fn show_image_tools_dialog(
         .content_height(340)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    let hb = adw::HeaderBar::new();
+    let hb = gtk4::HeaderBar::new();
     let apply_btn = gtk4::Button::builder()
         .label("Zastosuj")
         .css_classes(["suggested-action"])
@@ -1287,15 +1289,15 @@ pub fn show_image_tools_dialog(
         .build();
 
     let fmts = gtk4::StringList::new(&["png", "jpg", "webp"]);
-    let fmt_row = adw::ComboRow::builder()
+    let fmt_row = ComboRow::builder()
         .title("Format docelowy")
         .model(&fmts)
         .build();
 
     let rots = gtk4::StringList::new(&["Bez obrotu (0°)", "90° w prawo", "180°", "90° w lewo (270°)"]);
-    let rot_row = adw::ComboRow::builder().title("Obrót").model(&rots).build();
+    let rot_row = ComboRow::builder().title("Obrót").model(&rots).build();
 
-    let width_row = adw::EntryRow::builder()
+    let width_row = EntryRow::builder()
         .title("Maks. szerokość px (opcjonalnie)")
         .build();
 
@@ -1303,7 +1305,7 @@ pub fn show_image_tools_dialog(
     list.append(&rot_row);
     list.append(&width_row);
     tv.set_content(Some(&list));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
 
     let p = image_path.to_path_buf();
     let win_c = win.clone();
@@ -1338,126 +1340,16 @@ pub fn show_image_tools_dialog(
     win.present(Some(parent));
 }
 
-pub fn show_deep_search_dialog(
-    parent: &adw::ApplicationWindow,
-    root_dir: PathBuf,
-    on_select: impl Fn(PathBuf) + 'static,
-) {
-    let win = adw::Dialog::builder()
-                .title(&format!("Szukaj głęboko — {}", root_dir.display()))
-        .content_width(640)
-        .content_height(480)
-                .build();
-
-    let tv = adw::ToolbarView::new();
-    tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
-
-    let vbox = gtk4::Box::builder()
-        .orientation(gtk4::Orientation::Vertical)
-        .spacing(10)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_start(16)
-        .margin_end(16)
-        .build();
-
-    let hbox = gtk4::Box::builder().spacing(8).build();
-    let entry = gtk4::SearchEntry::builder()
-        .placeholder_text("Szukaj w nazwach lub treści (ripgrep)…")
-        .hexpand(true)
-        .build();
-    let content_chk = gtk4::CheckButton::builder()
-        .label("W treści plików")
-        .active(false)
-        .build();
-    hbox.append(&entry);
-    hbox.append(&content_chk);
-    vbox.append(&hbox);
-
-    let list = gtk4::ListBox::builder()
-        .css_classes(["boxed-list"])
-        .selection_mode(gtk4::SelectionMode::Single)
-        .build();
-    let sw = gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build();
-    vbox.append(&sw);
-    tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
-
-    let run_search = {
-        let root_dir = root_dir.clone();
-        let entry = entry.clone();
-        let content_chk = content_chk.clone();
-        let list = list.clone();
-        move || {
-            let q = entry.text().to_string();
-            let in_c = content_chk.is_active();
-            while let Some(c) = list.first_child() {
-                list.remove(&c);
-            }
-            if q.trim().is_empty() {
-                return;
-            }
-            let r_c = root_dir.clone();
-            let list_c = list.clone();
-            glib::MainContext::default().spawn_local(async move {
-                let (tx, rx) = std::sync::mpsc::channel::<Vec<PathBuf>>();
-                let list_poll = list_c.clone();
-                let tid = glib::timeout_add_local(std::time::Duration::from_millis(40), move || {
-                    while let Ok(batch) = rx.try_recv() {
-                        for p in batch {
-                            let title = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                            let sub = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
-                            let row = adw::ActionRow::builder()
-                                .title(title)
-                                .subtitle(&sub)
-                                .activatable(true)
-                                .build();
-                            unsafe { row.set_data("path", p) };
-                            list_poll.append(&row);
-                        }
-                    }
-                    glib::ControlFlow::Continue
-                });
-                let _ = gio::spawn_blocking(move || {
-                    tools::deep_search_streaming(&r_c, &q, in_c, |batch| {
-                        let _ = tx.send(batch);
-                    });
-                })
-                .await;
-                tid.remove();
-            });
-        }
-    };
-
-    let rs = run_search.clone();
-    entry.connect_activate(move |_| rs());
-    let rs = run_search.clone();
-    content_chk.connect_toggled(move |_| rs());
-
-    let win_c = win.clone();
-    list.connect_row_activated(move |_, row| {
-        let p = unsafe { row.data::<PathBuf>("path").map(|x| x.as_ref().clone()) };
-        if let Some(path) = p {
-            on_select(path);
-            win_c.close();
-        }
-    });
-
-    win.present(Some(parent));
-    entry.grab_focus();
-}
-
-pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry) {
-    let win = adw::Dialog::builder()
+pub fn show_open_with_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntry) {
+    let win = Dialog::builder()
         .title(&format!("Otwórz za pomocą — {}", entry.name))
         .content_width(480)
         .content_height(560)
         .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let vbox = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -1532,11 +1424,11 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
         }
     }
 
-    let mut row_entries: Vec<(adw::ActionRow, String)> = Vec::with_capacity(ordered.len());
+    let mut row_entries: Vec<(ActionRow, String)> = Vec::with_capacity(ordered.len());
     for (app, badge) in ordered {
         let name = app.display_name().to_string();
         let desc = app.description().map(|s| s.to_string()).unwrap_or_default();
-        let row = adw::ActionRow::builder()
+        let row = ActionRow::builder()
             .title(&name)
             .subtitle(&desc)
             .activatable(true)
@@ -1568,7 +1460,7 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
     let sw = gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build();
     vbox.append(&sw);
     tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
 
     let gfile = gio::File::for_path(&entry.path);
     let ctype = entry.content_type.clone();
@@ -1588,16 +1480,16 @@ pub fn show_open_with_dialog(parent: &adw::ApplicationWindow, entry: &FileEntry)
     search.grab_focus();
 }
 
-pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {
-    let win = adw::Dialog::builder()
+pub fn show_shortcuts_dialog(parent: &gtk4::ApplicationWindow) {
+    let win = Dialog::builder()
                 .title("Skróty klawiszowe — LFiles")
         .content_width(520)
         .content_height(520)
                 .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let list = gtk4::ListBox::builder()
         .css_classes(["boxed-list"])
@@ -1615,9 +1507,11 @@ pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {
         ("Środkowy klik", "Otwórz folder w nowej karcie"),
         ("F3", "Podwójny panel"),
         ("Ctrl+Tab", "Przełącz aktywny panel"),
-        ("F6 / Shift+F6", "Kopiuj / Przenieś do drugiego panelu"),
+        ("F5 / F6", "W dwóch panelach: kopiuj / przenieś do drugiego"),
+        ("F5", "W jednym panelu: odśwież"),
         ("Ctrl+L", "Edytuj / kopiuj ścieżkę w pasku lokalizacji"),
-        ("Ctrl+F / Ctrl+Shift+F", "Filtruj folder / Szukaj głęboko (ripgrep)"),
+        ("Ctrl+F / Ctrl+Shift+F", "Szukaj / Szukaj w treści plików"),
+        ("Esc", "Zamknij szukanie"),
         ("Ctrl+C / Ctrl+X / Ctrl+V", "Kopiuj / Wytnij / Wklej (także między oknami)"),
         ("Ctrl+Z / Ctrl+Shift+Z", "Cofnij / Ponów operację"),
         ("Ctrl+D", "Dodaj lub usuń zakładkę bieżącego folderu"),
@@ -1630,7 +1524,7 @@ pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {
     ];
 
     for (key, desc) in shortcuts {
-        let row = adw::ActionRow::builder().title(desc).build();
+        let row = ActionRow::builder().title(desc).build();
         let lbl = gtk4::Label::builder()
             .label(key)
             .css_classes(["keycap"])
@@ -1641,12 +1535,12 @@ pub fn show_shortcuts_dialog(parent: &adw::ApplicationWindow) {
     }
 
     tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&list).vexpand(true).build()));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 }
 
 pub fn show_drive_properties_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     name: &str,
     mount_path: &Path,
 ) {
@@ -1669,15 +1563,15 @@ pub fn show_drive_properties_dialog(
         0.0
     };
 
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
         .title(&format!("Dysk — {name}"))
         .content_width(440)
         .content_height(460)
         .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let vbox = gtk4::Box::builder()
         .orientation(gtk4::Orientation::Vertical)
@@ -1688,63 +1582,20 @@ pub fn show_drive_properties_dialog(
         .margin_end(18)
         .build();
 
-    // Animated Cairo Donut/Pie Chart
-    let progress = Rc::new(std::cell::Cell::new(0.0_f64));
-    let chart = gtk4::DrawingArea::builder()
-        .width_request(180)
-        .height_request(180)
-        .halign(gtk4::Align::Center)
+    let percent = gtk4::Label::builder()
+        .label(format!("{:.0}% zajęte", frac * 100.0))
+        .css_classes(["title-2"])
         .build();
-
-    let prog_draw = progress.clone();
-    chart.set_draw_func(move |_, cr, w, h| {
-        let cx = w as f64 / 2.0;
-        let cy = h as f64 / 2.0;
-        let r = (w.min(h) as f64 / 2.0) - 14.0;
-        let p = prog_draw.get();
-        let start = -std::f64::consts::FRAC_PI_2;
-        let used_angle = start + std::f64::consts::TAU * frac * p;
-
-        // Free space ring (background)
-        cr.set_line_width(22.0);
-        cr.set_source_rgba(0.55, 0.58, 0.65, 0.25);
-        cr.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
-        let _ = cr.stroke();
-
-        // Used space arc (accent indigo/orange if >85%)
-        if frac * p > 0.001 {
-            if frac > 0.85 {
-                cr.set_source_rgba(0.95, 0.35, 0.25, 0.95);
-            } else {
-                cr.set_source_rgba(0.39, 0.40, 0.95, 0.95);
-            }
-            cr.set_line_cap(gtk4::cairo::LineCap::Round);
-            cr.arc(cx, cy, r, start, used_angle);
-            let _ = cr.stroke();
-        }
-
-        // Center percentage text
-        let pct_txt = format!("{:.0}%", frac * p * 100.0);
-        cr.set_source_rgba(0.9, 0.9, 0.95, 0.95);
-        cr.select_font_face(
-            "Sans",
-            gtk4::cairo::FontSlant::Normal,
-            gtk4::cairo::FontWeight::Bold,
-        );
-        cr.set_font_size(24.0);
-        if let Ok(ext) = cr.text_extents(&pct_txt) {
-            cr.move_to(cx - ext.width() / 2.0, cy + ext.height() / 2.0);
-            let _ = cr.show_text(&pct_txt);
-        }
-    });
-    vbox.append(&chart);
+    let bar = gtk4::ProgressBar::builder().fraction(frac).build();
+    vbox.append(&percent);
+    vbox.append(&bar);
 
     let list = gtk4::ListBox::builder()
         .css_classes(["boxed-list"])
         .selection_mode(gtk4::SelectionMode::None)
         .build();
     let add_row = |k: &str, v: &str| {
-        list.append(&adw::ActionRow::builder().title(k).subtitle(v).build());
+        list.append(&ActionRow::builder().title(k).subtitle(v).build());
     };
     add_row("Punkt montowania", &mount_path.to_string_lossy());
     add_row("Pojemność całkowita", &human_size(total));
@@ -1753,36 +1604,25 @@ pub fn show_drive_properties_dialog(
     vbox.append(&list);
 
     tv.set_content(Some(&vbox));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
-
-    // Smooth spring-like sweep animation 0.0 -> 1.0 over 650ms
-    let prog_c = progress.clone();
-    let chart_c = chart.clone();
-    let target = adw::CallbackAnimationTarget::new(move |val| {
-        prog_c.set(val);
-        chart_c.queue_draw();
-    });
-    let anim = adw::TimedAnimation::new(&chart, 0.0, 1.0, 650, target);
-    anim.set_easing(adw::Easing::EaseOutCubic);
-    anim.play();
 }
 
 pub fn show_video_convert_dialog(
-    parent: &adw::ApplicationWindow,
+    parent: &gtk4::ApplicationWindow,
     path: &Path,
     on_done: impl Fn(PathBuf) + 'static,
 ) {
     let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("wideo");
-    let win = adw::Dialog::builder()
+    let win = Dialog::builder()
         .title(&format!("Konwerter i kompresja wideo — {fname}"))
         .content_width(580)
         .content_height(640)
         .build();
 
-    let tv = adw::ToolbarView::new();
+    let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
-    tv.add_top_bar(&adw::HeaderBar::new());
+    tv.add_top_bar(&gtk4::HeaderBar::new());
 
     let gpu = Rc::new(tools::detect_gpu_video_support());
     let vinfo = tools::probe_video_info(path);
@@ -1849,35 +1689,35 @@ pub fn show_video_convert_dialog(
     })
     .collect();
     let codec_refs: Vec<&str> = codec_labels.iter().map(|s| s.as_str()).collect();
-    let codec_row = adw::ComboRow::builder()
+    let codec_row = ComboRow::builder()
         .title("Kodek wideo")
         .model(&gtk4::StringList::new(&codec_refs))
         .selected(0)
         .build();
     list.append(&codec_row);
 
-    let engine_row = adw::ComboRow::builder()
+    let engine_row = ComboRow::builder()
         .title("Silnik kodowania")
         .model(&gtk4::StringList::new(&["Karta graficzna (GPU)", "Procesor (CPU)"]))
         .selected(if gpu.has_nvenc || gpu.has_vaapi { 0 } else { 1 })
         .build();
     list.append(&engine_row);
 
-    let profile_row = adw::ComboRow::builder()
+    let profile_row = ComboRow::builder()
         .title("Profil kodeka")
         .model(&gtk4::StringList::new(&["High (zalecany)", "Main", "Baseline"]))
         .selected(0)
         .build();
     list.append(&profile_row);
 
-    let container_row = adw::ComboRow::builder()
+    let container_row = ComboRow::builder()
         .title("Kontener wyjściowy")
         .model(&gtk4::StringList::new(&["mp4", "mkv", "mov", "webm"]))
         .selected(0)
         .build();
     list.append(&container_row);
 
-    let res_row = adw::ComboRow::builder()
+    let res_row = ComboRow::builder()
         .title("Rozdzielczość (Skalowanie)")
         .model(&gtk4::StringList::new(&[
             "Oryginał",
@@ -1892,20 +1732,20 @@ pub fn show_video_convert_dialog(
         .build();
     list.append(&res_row);
 
-    let fps_row = adw::ComboRow::builder()
+    let fps_row = ComboRow::builder()
         .title("Klatkaż (FPS)")
         .model(&gtk4::StringList::new(&["Oryginał", "60 fps", "30 fps", "24 fps", "15 fps"]))
         .selected(0)
         .build();
     list.append(&fps_row);
 
-    let quality_row = adw::SpinRow::with_range(14.0, 40.0, 1.0);
+    let quality_row = SpinRow::with_range(14.0, 40.0, 1.0);
     quality_row.set_title("Jakość / Kompresja (CRF / CQ)");
     quality_row.set_subtitle("Niższa wartość = lepsza jakość, większy plik (23 = balans, 28 = mocna kompresja)");
     quality_row.set_value(24.0);
     list.append(&quality_row);
 
-    let audio_row = adw::ComboRow::builder()
+    let audio_row = ComboRow::builder()
         .title("Ścieżka audio")
         .model(&gtk4::StringList::new(&[
             "Kopiuj bez zmian",
@@ -2134,6 +1974,6 @@ pub fn show_video_convert_dialog(
     });
 
     tv.set_content(Some(&gtk4::ScrolledWindow::builder().child(&vbox).vexpand(true).build()));
-    win.set_child(Some(&tv));
+    win.set_child(Some(&tv.root));
     win.present(Some(parent));
 }
