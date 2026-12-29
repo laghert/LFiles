@@ -69,7 +69,7 @@ fi
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "Dépendances manquantes : cargo (Rust toolchain)"
-    echo "Debian/Ubuntu/Zorin : sudo apt install cargo rustc libgtk-4-dev libadwaita-1-dev"
+    echo "Debian/Ubuntu/Zorin : sudo apt install cargo rustc libgtk-4-dev"
     exit 1
 fi
 

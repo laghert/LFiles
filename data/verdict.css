@@ -4,6 +4,6 @@
    background-image : les thèmes qui dessinent en dégradé le peindraient par-dessus. */
 .verdict-badge { padding: 8px; border-radius: 9999px; background-image: none; }
 .verdict-badge.busy { background-color: alpha(currentColor, 0.15); }
-.verdict-badge.ok { background-color: @success_bg_color; color: @success_fg_color; }
-.verdict-badge.ko { background-color: @error_bg_color; color: @error_fg_color; }
-.verdict-badge.unknown { background-color: @warning_bg_color; color: @warning_fg_color; }
+.verdict-badge.ok { background-color: #26a269; color: #ffffff; }
+.verdict-badge.ko { background-color: #c01c28; color: #ffffff; }
+.verdict-badge.unknown { background-color: #cd9309; color: #ffffff; }
