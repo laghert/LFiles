@@ -77,7 +77,14 @@ fn generate_thumb_sync(path: &Path, ctype: &str, size: i32) -> Option<PathBuf> {
     let _ = fs::create_dir_all(&dir);
     let tmp = unique_tmp_path(&cached);
 
-    if is_image_mime(ctype) {
+    if crate::apps::is_appimage(path) {
+        let icon = crate::apps::icon(path)?;
+        let pb = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(icon, size, size, true).ok()?;
+        if pb.savev(&tmp, "png", &[]).is_ok() && fs::rename(&tmp, &cached).is_ok() {
+            return Some(cached);
+        }
+        let _ = fs::remove_file(&tmp);
+    } else if is_image_mime(ctype) {
         if let Ok(pb) = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(path, size, size, true) {
             if pb.savev(&tmp, "png", &[]).is_ok() {
                 if fs::rename(&tmp, &cached).is_ok() {
@@ -282,7 +289,7 @@ fn ensure_dispatcher_running() {
 }
 
 pub fn load_thumbnail_async(img: &gtk4::Image, path: PathBuf, ctype: String, size: i32) {
-    if !is_image_mime(&ctype) && !is_video_mime(&ctype) {
+    if !is_image_mime(&ctype) && !is_video_mime(&ctype) && !crate::apps::is_appimage(&path) {
         return;
     }
     let Ok(meta) = fs::metadata(&path) else {

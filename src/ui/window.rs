@@ -1,3 +1,5 @@
+use crate::apps;
+use crate::ui::apps_page;
 use crate::crystalde;
 use crate::fileops;
 use crate::folder_colors;
@@ -1729,7 +1731,18 @@ impl AppWindow {
         tw.panes[idx].views.set_sort_settings(show_hidden, sort_key, sort_rev);
 
         let tab_title: String;
-        if let Some(tag_key) = loc.strip_prefix("tag://") {
+        if loc == apps::LOCATION {
+            tab_title = "Aplikacje".to_string();
+            tw.panes[idx].all_entries.borrow_mut().clear();
+            let aw = Rc::downgrade(self);
+            let page = apps_page::build(Rc::new(move |paths| {
+                if let Some(aw) = aw.upgrade() {
+                    aw.install_apps(paths);
+                }
+            }));
+            tw.panes[idx].views.show_apps(&page);
+            self.watch_apps(tw, idx);
+        } else if let Some(tag_key) = loc.strip_prefix("tag://") {
             let label = tags::tag_info(tag_key).map(|(l, _)| l).unwrap_or(tag_key);
             tab_title = format!("Tag: {label}");
             let mut combined = tags::paths_with_tag(tag_key);
@@ -1970,9 +1983,68 @@ impl AppWindow {
         self.navigate(&next, false);
     }
 
+    /// Lista programów odświeża się, gdy coś dojdzie albo zniknie z menu.
+    fn watch_apps(self: &Rc<Self>, tw: &Rc<TabWorkspace>, idx: usize) {
+        *tw.panes[idx].monitor.borrow_mut() = None;
+        let dir = glib::user_data_dir().join("applications");
+        let Ok(monitor) = gio::File::for_path(dir).monitor_directory(gio::FileMonitorFlags::NONE, gio::Cancellable::NONE) else {
+            return;
+        };
+        let aw = Rc::downgrade(self);
+        let pending = Rc::new(Cell::new(false));
+        monitor.connect_changed(move |_, _, _, _| {
+            if pending.replace(true) {
+                return;
+            }
+            let (aw, pending) = (aw.clone(), pending.clone());
+            glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+                pending.set(false);
+                if let Some(aw) = aw.upgrade() {
+                    aw.reload();
+                }
+            });
+        });
+        *tw.panes[idx].monitor.borrow_mut() = Some(monitor);
+    }
+
+    /// AppImage instaluje się od razu (przeciągnięcie jest zgodą); resztę pokazuje Amethyst.
+    fn install_apps(self: &Rc<Self>, paths: Vec<PathBuf>) {
+        for path in paths {
+            if !apps::is_package(&path) {
+                self.toast("Do Aplikacji można przeciągnąć tylko program");
+                continue;
+            }
+            if !apps::is_appimage(&path) {
+                match std::process::Command::new("amethyst").arg(&path).spawn() {
+                    Ok(mut child) => {
+                        std::thread::spawn(move || child.wait());
+                    }
+                    Err(e) => self.toast(&format!("Nie można otworzyć Amethyst: {e}")),
+                }
+                continue;
+            }
+            self.toast("Instaluję…");
+            let aw = Rc::downgrade(self);
+            glib::MainContext::default().spawn_local(async move {
+                let result = gio::spawn_blocking(move || apps::install(&path)).await;
+                let Some(aw) = aw.upgrade() else { return };
+                match result {
+                    Ok(Ok(name)) => aw.toast(&format!("{name} jest w Aplikacjach")),
+                    Ok(Err(e)) => aw.toast(&format!("Nie udało się zainstalować: {e}")),
+                    Err(_) => aw.toast("Nie udało się zainstalować"),
+                }
+                aw.reload();
+            });
+        }
+    }
+
     fn activate_entry(self: &Rc<Self>, entry: &FileEntry) {
         if entry.is_dir {
             self.navigate(&entry.path.to_string_lossy(), true);
+        } else if apps::is_installed(&entry.path) {
+            if let Err(e) = apps::run(&entry.path) {
+                self.toast(&format!("Nie udało się uruchomić: {e}"));
+            }
         } else if tools::is_jar(&entry.path) {
             if let Err(err) = tools::run_jar(&entry.path) {
                 self.toast(&format!("Błąd Java: {err}"));
@@ -1984,7 +2056,10 @@ impl AppWindow {
             dialogs::show_archive_dialog(&self.win, &entry.path, move || aw_c.reload());
         } else {
             let uri = gio::File::for_path(&entry.path).uri();
-            let _ = gio::AppInfo::launch_default_for_uri(&uri, gio::AppLaunchContext::NONE);
+            let context = gdk::Display::default().map(|d| d.app_launch_context());
+            if let Err(e) = gio::AppInfo::launch_default_for_uri(&uri, context.as_ref()) {
+                self.toast(&format!("Nie można otworzyć: {e}"));
+            }
         }
     }
 
@@ -2136,7 +2211,9 @@ impl AppWindow {
         }
 
         if loc.starts_with("tag://") || loc == "trash:///" || loc.contains("://") {
-            let title = if loc == "trash:///" {
+            let title = if loc == apps::LOCATION {
+                "Aplikacje".to_string()
+            } else if loc == "trash:///" {
                 "Kosz".to_string()
             } else if let Some(k) = loc.strip_prefix("tag://") {
                 format!("Tag: {}", tags::tag_info(k).map(|(l, _)| l).unwrap_or(k))
@@ -2217,6 +2294,10 @@ impl AppWindow {
     }
 
     fn update_status(&self, loc: &str) {
+        if loc == apps::LOCATION {
+            self.bottom_status.set_text("");
+            return;
+        }
         let views = self.active_views();
         let total = views.store.n_items();
         let sel_n = views.selected_entries().len();
@@ -2547,7 +2628,24 @@ impl AppWindow {
         self.run_transfer(sources, dest, is_move);
     }
 
-    fn run_transfer(self: &Rc<Self>, sources: Vec<PathBuf>, dest_dir: PathBuf, is_move: bool) {
+    fn run_transfer(self: &Rc<Self>, mut sources: Vec<PathBuf>, dest_dir: PathBuf, is_move: bool) {
+        let to_apps = dest_dir.to_string_lossy().starts_with("apps:");
+        if to_apps || dest_dir == apps::folder() {
+            // programy instalują się zamiast zwykłego kopiowania
+            let (programs, rest): (Vec<PathBuf>, Vec<PathBuf>) =
+                sources.into_iter().partition(|s| apps::is_appimage(s) || (to_apps && apps::is_package(s)));
+            if !programs.is_empty() {
+                self.install_apps(programs);
+            }
+            if to_apps && !rest.is_empty() {
+                self.toast("Do Aplikacji można przeciągnąć tylko program");
+                return;
+            }
+            if rest.is_empty() {
+                return;
+            }
+            sources = rest;
+        }
         let dest_canon = fs::canonicalize(&dest_dir).ok();
         if let Some(bad_dir) = sources.iter().find(|s| {
             let Ok(lm) = fs::symlink_metadata(s.as_path()) else { return false };
@@ -2778,6 +2876,10 @@ impl AppWindow {
             for (orig, _) in &records {
                 folder_colors::on_remove(orig);
                 tags::on_remove(orig);
+                if apps::is_installed(orig) {
+                    let gone = orig.clone();
+                    gio::spawn_blocking(move || apps::forget(&gone));
+                }
             }
             if !records.is_empty() {
                 aw.undo_stack.borrow_mut().push(UndoOp::Trashed { items: records });
@@ -2819,6 +2921,9 @@ impl AppWindow {
                             if fs::symlink_metadata(p).is_err() {
                                 folder_colors::on_remove(p);
                                 tags::on_remove(p);
+                                if apps::is_installed(p) {
+                                    apps::forget(p);
+                                }
                             }
                         }
                         errs

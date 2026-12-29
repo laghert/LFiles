@@ -1,3 +1,4 @@
+pub mod apps_page;
 pub mod dialogs;
 pub mod preview;
 pub mod quicklook;

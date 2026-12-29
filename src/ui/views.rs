@@ -94,6 +94,8 @@ pub struct FileViews {
     /// Gdzie byliśmy w odwiedzonych folderach: przewinięcie i zaznaczenie.
     memory: RefCell<HashMap<PathBuf, (f64, Vec<PathBuf>)>>,
     /// Pamięć podręczna rozmiarów katalogów: ścieżka → (liczba elementów, bajty, czy zakończono).
+    /// Zamiast plików widać siatkę programów.
+    apps_shown: Cell<bool>,
     dir_sizes: Rc<RefCell<HashMap<PathBuf, (usize, u64, bool)>>>,
     /// Widoczne/zrecyklingowane etykiety kolumny „Rozmiar”.
     size_labels: Rc<RefCell<Vec<glib::WeakRef<gtk4::Label>>>>,
@@ -477,6 +479,7 @@ impl FileViews {
             sections,
             sort_syncing: Rc::new(Cell::new(false)),
             memory: RefCell::default(),
+            apps_shown: Cell::new(false),
             dir_sizes: Rc::new(RefCell::new(HashMap::new())),
             size_labels: Rc::new(RefCell::new(Vec::new())),
             size_cancel: Rc::new(RefCell::new(Arc::new(AtomicBool::new(false)))),
@@ -957,6 +960,7 @@ impl FileViews {
     }
 
     pub fn set_entries(self: &Rc<Self>, dir: &Path, entries: Vec<FileEntry>) {
+        self.apps_shown.set(false);
         let previous = self.current_dir.replace(dir.to_path_buf());
         let moved = previous != dir;
         let here = (
@@ -1146,7 +1150,22 @@ impl FileViews {
         self.refresh_visible_page();
     }
 
+    /// Lista plików jest wtedy pusta, więc nie ma na czym wykonać operacji na plikach.
+    pub fn show_apps(&self, page: &gtk4::Box) {
+        self.store.remove_all();
+        if let Some(old) = self.stack.child_by_name("apps") {
+            self.stack.remove(&old);
+        }
+        self.stack.add_named(page, Some("apps"));
+        self.apps_shown.set(true);
+        self.stack.set_visible_child_name("apps");
+    }
+
     pub fn refresh_visible_page(&self) {
+        if self.apps_shown.get() {
+            self.stack.set_visible_child_name("apps");
+            return;
+        }
         let mode = *self.mode.borrow();
         if self.store.n_items() == 0 && mode != ViewMode::Columns {
             self.stack.set_visible_child_name("empty");

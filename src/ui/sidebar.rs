@@ -217,7 +217,7 @@ impl Sidebar {
             return;
         }
         let dest = PathBuf::from(target);
-        if !dest.is_dir() {
+        if !dest.is_dir() && target != crate::apps::LOCATION {
             return;
         }
         let drop = gtk4::DropTarget::new(
@@ -279,6 +279,15 @@ impl Sidebar {
             None,
             "Katalog domowy",
             home.to_string_lossy().to_string(),
+            None,
+            Some(on_drop),
+        );
+        self.add_item(
+            &self.list_places,
+            Some("application-x-executable-symbolic"),
+            None,
+            "Aplikacje",
+            crate::apps::LOCATION.to_string(),
             None,
             Some(on_drop),
         );

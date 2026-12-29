@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+mod apps;
 mod crystalde;
 mod dbus_fm;
 mod fileops;
