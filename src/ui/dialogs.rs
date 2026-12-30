@@ -10,12 +10,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+/// Każde okno ma własny nagłówek w treści; domyślny pasek GTK dawał drugi, z drugim zamykaniem.
+fn hide_titlebar(win: &Dialog) {
+    win.set_titlebar(Some(&gtk4::Box::builder().visible(false).build()));
+}
+
 pub fn show_checksum_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntry) {
     let win = Dialog::builder()
                 .title(&format!("Sumy kontrolne — {}", entry.name))
         .content_width(580)
         .content_height(380)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -115,6 +121,7 @@ pub fn show_batch_rename_dialog(
         .content_width(600)
         .content_height(460)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -314,6 +321,7 @@ pub fn show_archive_dialog(
         .content_width(600)
         .content_height(480)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -551,6 +559,7 @@ pub fn show_audio_tags_dialog(parent: &gtk4::ApplicationWindow, path: &Path) {
         .content_width(460)
         .content_height(320)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -608,6 +617,7 @@ pub fn show_properties_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntr
         .content_width(540)
         .content_height(620)
         .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1008,6 +1018,7 @@ pub fn show_multi_properties_dialog(parent: &gtk4::ApplicationWindow, entries: V
         .content_width(480)
         .content_height(360)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1163,6 +1174,7 @@ pub fn show_pdf_dialog(
         .content_width(440)
         .content_height(280)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1268,6 +1280,7 @@ pub fn show_image_tools_dialog(
         .content_width(440)
         .content_height(340)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1346,6 +1359,7 @@ pub fn show_open_with_dialog(parent: &gtk4::ApplicationWindow, entry: &FileEntry
         .content_width(480)
         .content_height(560)
         .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1486,6 +1500,7 @@ pub fn show_shortcuts_dialog(parent: &gtk4::ApplicationWindow) {
         .content_width(520)
         .content_height(520)
                 .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1568,6 +1583,7 @@ pub fn show_drive_properties_dialog(
         .content_width(440)
         .content_height(460)
         .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
@@ -1619,6 +1635,7 @@ pub fn show_video_convert_dialog(
         .content_width(580)
         .content_height(640)
         .build();
+    hide_titlebar(&win);
 
     let tv = ToolbarView::new();
     tv.add_css_class("lfiles-popup-body");
